@@ -37,7 +37,6 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 ## Requirements
 
 - Windows 10/11 (autostart, temperatures and the program file are Windows-specific)
-- [Node.js](https://nodejs.org/) 20 or newer
 - A Divoom Times Gate on the same network
 - For animations: the Windows firewall must allow incoming connections to the app (the device downloads the GIFs from it)
 - Optional: NVIDIA graphics card (`nvidia-smi`) for the GPU temperature,
@@ -45,12 +44,27 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 
 ## Installation and start
 
+### Installer
+
+Download `MightYs-Times-Gate-Setup-<version>.exe` from the
+[latest release](https://github.com/MightY86/mightys-times-gate/releases/latest) and run it. It installs for the
+current user, no administrator rights needed.
+
+The installer is not code-signed, so Windows SmartScreen may warn on first start: click **More info** → **Run anyway**.
+
+The installed app keeps its settings and widgets in `%APPDATA%\MightY's Times Gate` (`config.json`, `widgets\`).
+The included widgets are copied there on first start; widgets you changed are not overwritten by updates.
+
+### From source
+
+Requires [Node.js](https://nodejs.org/) 20 or newer.
+
 ```powershell
 npm install
 npm start
 ```
 
-`npm start` builds the project and starts the app. Optionally,
+`npm start` builds the project and starts the app. Settings and widgets then live in the project folder. Optionally,
 
 ```powershell
 npm run make-exe
@@ -58,6 +72,9 @@ npm run make-exe
 
 creates a program file "MightY's Times Gate.exe" with its own icon, so the app isn't listed as "Electron" in Task
 Manager. Run it again after any `npm install` that updates Electron.
+
+`npm run dist` builds the installer into `release\`. Pushing a tag such as `v0.1.0` (matching the version in
+`package.json`) makes GitHub Actions build it and attach it to a release.
 
 ## Usage
 
@@ -67,7 +84,7 @@ Manager. Run it again after any `npm install` that updates Electron.
 4. **Send live** sends the content to the device; **Send all screens** transfers everything again (e.g. after something was changed on the device itself).
 
 Closing or minimizing moves the app to the notification area (bottom right); quit it via **Quit** in the icon's menu.
-Settings are stored in `config.json` in the project folder.
+Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times Gate`, from source: in the project folder).
 
 ## Included widgets
 
@@ -161,14 +178,16 @@ export default {
 
 ## Claude Code integration
 
-The app listens on `127.0.0.1:47800`. Claude Code hooks report every step there:
+The app listens on `127.0.0.1:47800`. Claude Code hooks report every step there. Turn them on with
+**Claude Code hooks** in the menu of the notification-area icon, or from source with
 
 ```powershell
 npm run install-hooks
 ```
 
-This adds the hooks to `~/.claude/settings.json` (a backup is stored next to it); `npm run uninstall-hooks` removes
-them again. The status is used by the Claude widgets and the ambient light.
+This adds the hooks to `~/.claude/settings.json` (a backup is stored next to it); unchecking the menu entry or
+`npm run uninstall-hooks` removes them again. They apply to newly started Claude sessions. The status is used by the
+Claude widgets and the ambient light.
 
 ## Ambient light
 
@@ -181,10 +200,10 @@ With **follows Claude** the light shows the Claude status with its own color per
 ## Autostart
 
 In the menu of the notification-area icon, **Start with Windows** turns on autostart. The app
-creates a shortcut in the startup folder (`shell:startup`) and starts without a window at login. Run `npm run build`
-(or `npm start`) once beforehand.
+creates a shortcut in the startup folder (`shell:startup`) and starts without a window at login. From source, run
+`npm run build` (or `npm start`) once beforehand.
 
-Without autostart, the app can be started independently of a terminal like this:
+From source without autostart, the app can be started independently of a terminal like this:
 
 ```powershell
 Start-Process ".\node_modules\electron\dist\electron.exe" -ArgumentList '"."'

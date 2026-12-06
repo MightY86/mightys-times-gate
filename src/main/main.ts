@@ -1,17 +1,57 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
 import http from 'node:http';
 import { ChildProcess, execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ClaudeStatusServer } from './claudeStatus';
 import { discover, Divoom, LCD_COUNT } from './divoom';
 import { text, TextKey } from './i18n';
+import { hooksInstalled, setHooks } from './hooks';
 import { defaultLight, LightConfig, LightController } from './light';
 
+/** App files (interface, scripts, icon, bundled widgets): the project folder, or the installation folder. */
 const ROOT = path.join(__dirname, '..', '..');
-const WIDGET_DIR = path.join(ROOT, 'widgets');
-const CONFIG_FILE = path.join(ROOT, 'config.json');
+/**
+ * Installed app: the files sit in resources/app next to the executable. (app.isPackaged doesn't fit, because it is
+ * also true for the renamed development executable from npm run make-exe.)
+ */
+const INSTALLED = path.basename(ROOT) === 'app' && path.basename(path.dirname(ROOT)) === 'resources';
+/**
+ * Configuration, widgets and log: the project folder during development; for the installed app
+ * %APPDATA%\MightY's Times Gate, because the installation folder is not meant to be edited.
+ */
+const DATA_DIR = INSTALLED ? app.getPath('userData') : ROOT;
+const WIDGET_DIR = path.join(DATA_DIR, 'widgets');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+
+/**
+ * Installed app: copy the bundled widgets into the data folder. A file is replaced by a newer bundled
+ * version only if the user hasn't changed it (the hashes of the last copied versions are in .bundled.json).
+ */
+function syncBundledWidgets(): void {
+  if (!INSTALLED) return;
+  const source = path.join(ROOT, 'widgets');
+  const registry = path.join(WIDGET_DIR, '.bundled.json');
+  const hash = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  let copied: Record<string, string> = {};
+  try { copied = JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { /* first start */ }
+  const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+  for (const file of walk(source)) {
+    const rel = path.relative(source, file);
+    const target = path.join(WIDGET_DIR, rel);
+    const bundled = hash(file);
+    const exists = fs.existsSync(target);
+    if (exists && (copied[rel] === undefined || hash(target) !== copied[rel] || bundled === copied[rel])) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(file, target);
+    copied[rel] = bundled;
+  }
+  fs.mkdirSync(WIDGET_DIR, { recursive: true });
+  fs.writeFileSync(registry, JSON.stringify(copied, null, 2));
+}
 
 interface ScreenConfig {
   widget: string | null;
@@ -55,7 +95,7 @@ function loadConfig(): Config {
 }
 
 /** Log of starts and crashes (start.log), useful for troubleshooting autostart. */
-const START_LOG = path.join(ROOT, 'start.log');
+const START_LOG = path.join(DATA_DIR, 'start.log');
 function logStart(text: string): void {
   try {
     fs.appendFileSync(START_LOG, `${new Date().toISOString()} ${text}
@@ -276,9 +316,9 @@ function autostartEnabled(): boolean {
 function setAutostart(on: boolean): void {
   if (on) {
     shell.writeShortcutLink(STARTUP_LINK, {
-      target: fs.existsSync(NAMED_EXE) ? NAMED_EXE : process.execPath,
-      args: `"${ROOT}" --hidden`,
-      cwd: ROOT,
+      target: INSTALLED || !fs.existsSync(NAMED_EXE) ? process.execPath : NAMED_EXE,
+      args: INSTALLED ? '--hidden' : `"${ROOT}" --hidden`,
+      cwd: INSTALLED ? path.dirname(process.execPath) : ROOT,
       description: APP_NAME,
     });
   } else {
@@ -346,6 +386,19 @@ function updateTrayMenu(): void {
         checked: autostartEnabled(),
         click: (item) => setAutostart(item.checked),
       },
+      {
+        label: tr('trayHooks'),
+        type: 'checkbox',
+        checked: hooksInstalled(),
+        click: (item) => {
+          try {
+            setHooks(item.checked);
+          } catch (e: any) {
+            dialog.showErrorBox(APP_NAME, e.message ?? String(e));
+          }
+          updateTrayMenu();
+        },
+      },
       { label: tr('trayQuit'), click: () => { quitting = true; app.quit(); } },
     ]),
   );
@@ -363,6 +416,7 @@ if (!app.requestSingleInstanceLock()) {
     // Light setting for the UI; taken from the device the first time
     ipcMain.handle('lightInit', async () => {
       if (!config.light) {
+        if (!config.deviceIp) return { light: null, status: tr('light', tr('lightNoDevice')) };
         const l = defaultLight();
         try {
           const d = await light.read();
@@ -475,6 +529,11 @@ if (!app.requestSingleInstanceLock()) {
     // Reload widgets on save
     let debounce: NodeJS.Timeout | undefined;
     let lastWidgets = JSON.stringify(readWidgets());
+    try {
+      syncBundledWidgets();
+    } catch (e: any) {
+      logStart(`Copying widgets failed: ${e.stack ?? e}`);
+    }
     fs.mkdirSync(WIDGET_DIR, { recursive: true });
     fs.watch(WIDGET_DIR, () => {
       clearTimeout(debounce);

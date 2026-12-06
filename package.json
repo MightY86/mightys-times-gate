@@ -2,7 +2,7 @@
   "name": "mightys-times-gate",
   "productName": "MightY's Times Gate",
   "version": "0.1.0",
-  "description": "Desktop-App für die Divoom Times Gate: 5 Screens konfigurieren, eigene Widgets schreiben",
+  "description": "Desktop app for the Divoom Times Gate: configure its five screens and write your own widgets",
   "license": "MIT",
   "author": "MightY86",
   "main": "dist/main/main.js",
@@ -11,16 +11,53 @@
     "build": "tsc -p . && tsc -p tsconfig.renderer.json",
     "start": "npm run build && electron .",
     "make-exe": "node scripts/make-exe.mjs",
-    "install-hooks": "node scripts/install-hooks.js",
-    "uninstall-hooks": "node scripts/install-hooks.js --remove"
+    "install-hooks": "npm run build && node scripts/install-hooks.js",
+    "uninstall-hooks": "npm run build && node scripts/install-hooks.js --remove",
+    "dist": "npm run build && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "electron": "^39.0.0",
+    "electron-builder": "^26.18.0",
     "resedit": "^3.1.1",
     "typescript": "^5.6.0"
   },
   "dependencies": {
     "gifenc": "^1.0.3"
+  },
+  "homepage": "https://github.com/MightY86/mightys-times-gate",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MightY86/mightys-times-gate.git"
+  },
+  "build": {
+    "appId": "io.github.mighty86.timesgate",
+    "productName": "MightY's Times Gate",
+    "executableName": "MightYs Times Gate",
+    "directories": {
+      "output": "release"
+    },
+    "asar": false,
+    "files": [
+      "package.json",
+      "dist/**/*",
+      "src/renderer/index.html",
+      "src/renderer/style.css",
+      "widgets/**/*",
+      "scripts/temps.ps1",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "MightYs-Times-Gate-Setup-${version}.${ext}",
+      "uninstallDisplayName": "MightY's Times Gate"
+    }
   }
 }

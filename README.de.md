@@ -38,7 +38,6 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 ## Voraussetzungen
 
 - Windows 10/11 (Autostart, Temperaturen und Programmdatei sind auf Windows ausgelegt)
-- [Node.js](https://nodejs.org/) 20 oder neuer
 - Divoom Times Gate im selben Netzwerk
 - Für Animationen: Die Windows-Firewall muss eingehende Verbindungen zur App erlauben (das Gerät holt die GIFs von der App ab)
 - Optional: NVIDIA-Grafikkarte (`nvidia-smi`) für die GPU-Temperatur,
@@ -46,12 +45,28 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 
 ## Installation und Start
 
+### Installer
+
+`MightYs-Times-Gate-Setup-<version>.exe` aus dem
+[neuesten Release](https://github.com/MightY86/mightys-times-gate/releases/latest) herunterladen und ausführen. Er
+installiert für den aktuellen Benutzer, Administratorrechte sind nicht nötig.
+
+Der Installer ist nicht signiert, daher kann Windows SmartScreen beim ersten Start warnen: **Weitere Informationen** →
+**Trotzdem ausführen**.
+
+Die installierte App legt Einstellungen und Widgets in `%APPDATA%\MightY's Times Gate` ab (`config.json`, `widgets\`).
+Die mitgelieferten Widgets werden beim ersten Start dorthin kopiert; selbst geänderte Widgets überschreiben Updates nicht.
+
+### Aus dem Quellcode
+
+Benötigt [Node.js](https://nodejs.org/) 20 oder neuer.
+
 ```powershell
 npm install
 npm start
 ```
 
-`npm start` baut das Projekt und startet die App. Optional:
+`npm start` baut das Projekt und startet die App. Einstellungen und Widgets liegen dann im Projektordner. Optional:
 
 ```powershell
 npm run make-exe
@@ -59,6 +74,9 @@ npm run make-exe
 
 legt eine Programmdatei „MightY's Times Gate.exe“ mit eigenem Symbol an, damit die App im Task-Manager nicht
 „Electron“ heißt. Nach einem `npm install`, das Electron aktualisiert, den Befehl wiederholen.
+
+`npm run dist` baut den Installer nach `release\`. Ein gepushter Tag wie `v0.1.0` (passend zur Version in
+`package.json`) lässt GitHub Actions ihn bauen und an ein Release hängen.
 
 ## Bedienung
 
@@ -69,7 +87,7 @@ legt eine Programmdatei „MightY's Times Gate.exe“ mit eigenem Symbol an, dam
    (z. B. nachdem am Gerät selbst etwas umgestellt wurde).
 
 Schließen oder Minimieren legt die App in den Infobereich (rechts unten); beendet wird sie über **Beenden** im Menü des Symbols.
-Die Einstellungen liegen in `config.json` im Projektordner.
+Die Einstellungen liegen in `config.json` (installierte App: in `%APPDATA%\MightY's Times Gate`, aus dem Quellcode: im Projektordner).
 
 ## Mitgelieferte Widgets
 
@@ -163,14 +181,16 @@ export default {
 
 ## Claude-Code-Anbindung
 
-Die App lauscht auf `127.0.0.1:47800`. Claude-Code-Hooks melden dorthin jeden Schritt:
+Die App lauscht auf `127.0.0.1:47800`. Claude-Code-Hooks melden dorthin jeden Schritt. Eingeschaltet werden sie über
+**Claude-Code-Hooks** im Menü des Symbols im Infobereich, aus dem Quellcode auch mit
 
 ```powershell
 npm run install-hooks
 ```
 
-Das trägt die Hooks in `~/.claude/settings.json` ein (eine Sicherung wird daneben abgelegt);
-`npm run uninstall-hooks` entfernt sie wieder. Genutzt wird der Status von den Claude-Widgets und vom Umgebungslicht.
+Das trägt die Hooks in `~/.claude/settings.json` ein (eine Sicherung wird daneben abgelegt); der Menüeintrag oder
+`npm run uninstall-hooks` entfernt sie wieder. Sie gelten für neu gestartete Claude-Sitzungen. Genutzt wird der Status
+von den Claude-Widgets und vom Umgebungslicht.
 
 ## Umgebungslicht
 
@@ -183,10 +203,10 @@ Mit **folgt Claude** zeigt das Licht den Claude-Status in einer eigenen Farbe je
 ## Autostart
 
 Im Menü des Symbols im Infobereich schaltet **Mit Windows starten** den Autostart ein. Die App legt dazu eine Verknüpfung
-im Autostart-Ordner (`shell:startup`) an und startet bei der Anmeldung ohne Fenster. Vorher einmal `npm run build`
-(oder `npm start`) ausführen.
+im Autostart-Ordner (`shell:startup`) an und startet bei der Anmeldung ohne Fenster. Aus dem Quellcode
+vorher einmal `npm run build` (oder `npm start`) ausführen.
 
-Ohne Autostart lässt sich die App unabhängig von einem Terminal so starten:
+Aus dem Quellcode ohne Autostart lässt sich die App unabhängig von einem Terminal so starten:
 
 ```powershell
 Start-Process ".\node_modules\electron\dist\electron.exe" -ArgumentList '"."'

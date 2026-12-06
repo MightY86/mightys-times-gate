@@ -1003,12 +1003,17 @@ const MOODS: [string, UiKey][] = [
 async function setupLight(): Promise<void> {
   const info = $('lightInfo');
   api.on('light', (text: string) => { info.textContent = text; });
-  const res = await api.lightInit();
-  info.textContent = res.status || '';
-  if (!res.light) {
-    $('light').querySelectorAll('input, select').forEach((el) => ((el as HTMLInputElement).disabled = true));
-    return;
+  const controls = $('light').querySelectorAll<HTMLInputElement>('input, select');
+  // Until the device has been reached once (e.g. on first start without an IP address), keep trying every 5 s
+  let res = await api.lightInit();
+  while (!res.light) {
+    info.textContent = res.status || '';
+    controls.forEach((el) => (el.disabled = true));
+    await new Promise((r) => setTimeout(r, 5000));
+    res = await api.lightInit();
   }
+  controls.forEach((el) => (el.disabled = false));
+  info.textContent = res.status || '';
   config.light = res.light;
   const l = config.light!;
   const on = $<HTMLInputElement>('lightOn');
