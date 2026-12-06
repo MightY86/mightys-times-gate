@@ -10,6 +10,33 @@ function glow(g, color, blur) {
   g.shadowBlur = blur;
 }
 
+const DATE_FORMATS = ['Auto', 'DD.MM.YYYY', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'D MMM YYYY', 'MMM D, YYYY'];
+
+/** Date in the chosen format; "Auto" follows the app language. Month names come from the app language. */
+function formatDate(d, ctx) {
+  let fmt = String(ctx.options.datum || 'Auto');
+  if (!DATE_FORMATS.includes(fmt) || fmt === 'Auto') fmt = ctx.lang === 'de' ? 'DD.MM.YYYY' : 'MM/DD/YYYY';
+  const month = d.toLocaleDateString(ctx.locale, { month: 'short' });
+  return fmt.replace(/YYYY|MMM|MM|DD|D/g, (token) => ({
+    YYYY: String(d.getFullYear()), MMM: month, MM: pad(d.getMonth() + 1), DD: pad(d.getDate()), D: String(d.getDate()),
+  })[token]);
+}
+
+/** Hours and minutes; in 12-hour mode without a leading zero and with AM/PM. */
+function clockTime(d, ctx) {
+  const mm = pad(d.getMinutes());
+  if (ctx.options.zeit !== '12h') return { hh: pad(d.getHours()), mm, ampm: '' };
+  return { hh: String(d.getHours() % 12 || 12), mm, ampm: d.getHours() < 12 ? 'AM' : 'PM' };
+}
+
+/** Use the largest font size (up to max) at which the text fits into width. */
+function fitFont(g, text, max, min, width, style, font) {
+  let px = max;
+  g.font = `${style} ${px}px "${font}"`;
+  while (px > min && g.measureText(text).width > width) g.font = `${style} ${--px}px "${font}"`;
+  return px;
+}
+
 /** ISO calendar week */
 function week(d) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -22,18 +49,32 @@ function simple(g, ctx) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
 
+  const { hh, mm, ampm } = clockTime(d, ctx);
+  const time = `${hh}:${mm}`;
   g.fillStyle = ctx.options.farbe;
-  g.font = `bold 44px "${ctx.font}"`;
-  g.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, 64, 52);
+  if (ampm) {
+    // AM/PM small next to the time; both together centred
+    g.font = `bold 13px "${ctx.font}"`;
+    const wa = g.measureText(ampm).width + 3;
+    fitFont(g, time, 44, 20, 124 - wa, 'bold', ctx.font);
+    const wt = g.measureText(time).width;
+    const x = 64 - (wt + wa) / 2;
+    g.textAlign = 'left';
+    g.fillText(time, x, 52);
+    g.font = `bold 13px "${ctx.font}"`;
+    g.textBaseline = 'alphabetic';
+    g.fillText(ampm, x + wt + 3, 66);
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+  } else {
+    fitFont(g, time, 44, 20, 124, 'bold', ctx.font);
+    g.fillText(time, 64, 52);
+  }
 
   g.fillStyle = '#9a9ca5';
-  g.font = `15px "${ctx.font}"`;
-  g.fillText(d.toLocaleDateString(ctx.locale, { weekday: 'short', day: '2-digit', month: '2-digit' }), 64, 92);
-
-  if (ctx.options.sekunden) {
-    g.fillStyle = ctx.options.farbe;
-    g.fillRect(0, 124, (128 * d.getSeconds()) / 59, 4);
-  }
+  const date = `${d.toLocaleDateString(ctx.locale, { weekday: 'short' })}, ${formatDate(d, ctx)}`;
+  fitFont(g, date, 15, 9, 122, '', ctx.font);
+  g.fillText(date, 64, 92);
 }
 
 function cyberpunk(g, ctx) {
@@ -76,15 +117,14 @@ function cyberpunk(g, ctx) {
   g.fillText(`${ctx.t({ en: 'WK', de: 'KW' })} ${week(d)}`, 121, 8);
 
   // Time: digits in cyan, colon in pink
-  const hh = pad(d.getHours());
-  const mm = pad(d.getMinutes());
-  let px = 42;
-  g.font = `bold ${px}px "${f}"`;
-  while (px > 20 && g.measureText(`${hh}:${mm}`).width > 112) g.font = `bold ${--px}px "${f}"`;
+  const { hh, mm, ampm } = clockTime(d, ctx);
+  g.font = `bold 11px "${f}"`;
+  const wa = ampm ? g.measureText(ampm).width + 3 : 0;
+  fitFont(g, `${hh}:${mm}`, 42, 20, 112 - wa, 'bold', f);
   const wh = g.measureText(hh).width;
   const wc = g.measureText(':').width;
   const wm = g.measureText(mm).width;
-  let x = 64 - (wh + wc + wm) / 2;
+  const x = 64 - (wh + wc + wm + wa) / 2;
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.fillStyle = CYAN;
@@ -94,25 +134,29 @@ function cyberpunk(g, ctx) {
   g.fillStyle = PINK;
   glow(g, PINK, 10);
   g.fillText(':', x + wh, 48);
+  if (ampm) {
+    g.font = `bold 11px "${f}"`;
+    g.textBaseline = 'alphabetic';
+    g.fillText(ampm, x + wh + wc + wm + 3, 63);
+  }
   glow(g, 'transparent', 0);
 
   // Date
   g.textBaseline = 'top';
   g.textAlign = 'center';
   g.fillStyle = PINK;
-  g.font = `11px "${f}"`;
-  g.fillText(`// ${d.toLocaleDateString(ctx.locale, { day: '2-digit', month: '2-digit', year: 'numeric' })}`, 64, 76);
+  const date = `// ${formatDate(d, ctx)}`;
+  fitFont(g, date, 11, 8, 112, '', f);
+  g.fillText(date, 64, 76);
 
-  // Footer: segmented bar – seconds (3 s each) or otherwise the progress of the hour (5 min each)
-  const seconds = Boolean(ctx.options.sekunden);
-  const n = seconds ? 20 : 12;
-  const lit = seconds ? Math.floor(d.getSeconds() / 3) + 1 : Math.floor(d.getMinutes() / 5) + 1;
-  const color = seconds ? YELLOW : CYAN;
+  // Footer: segmented bar with the progress of the hour (5 min each)
+  const n = 12;
+  const lit = Math.floor(d.getMinutes() / 5) + 1;
   const w = 114 / n;
   for (let i = 0; i < n; i++) {
     const on = i < lit;
-    g.fillStyle = on ? color : '#16202a';
-    if (on && i === lit - 1) glow(g, color, 6);
+    g.fillStyle = on ? CYAN : '#16202a';
+    if (on && i === lit - 1) glow(g, CYAN, 6);
     g.fillRect(Math.round(7 + i * w), 100, Math.round(w) - 2, 14);
     glow(g, 'transparent', 0);
   }
@@ -124,11 +168,14 @@ function cyberpunk(g, ctx) {
 
 export default {
   name: { en: 'Clock', de: 'Uhr' },
-  interval: 1000,  // check every second whether the display is still correct; only sent when the image changed
+  interval: 1000,  // notices the minute change within a second; only sent when the image changed (once a minute)
   sendGap: 1000,
-  options: { theme: 'Cyberpunk', farbe: '#30c0ff', sekunden: false },
-  choices: { theme: ['Simple', 'Cyberpunk'] },
-  labels: { theme: 'Theme', farbe: { en: 'Color', de: 'Farbe' }, sekunden: { en: 'Seconds', de: 'Sekunden' } },
+  options: { theme: 'Cyberpunk', zeit: '24h', datum: 'Auto', farbe: '#30c0ff' },
+  choices: { theme: ['Simple', 'Cyberpunk'], zeit: ['24h', '12h'], datum: DATE_FORMATS },
+  labels: {
+    theme: 'Theme', zeit: { en: 'Time', de: 'Uhrzeit' }, datum: { en: 'Date format', de: 'Datumsformat' },
+    farbe: { en: 'Color', de: 'Farbe' },
+  },
 
   draw(g, ctx) {
     if (ctx.options.theme === 'Cyberpunk') cyberpunk(g, ctx);

@@ -97,7 +97,7 @@ Die Einstellungen liegen in `config.json` (installierte App: in `%APPDATA%\Might
 
 <img align="right" width="128" src="docs/widgets/clock-simple.png" alt="Uhr, Simple"> <img align="right" width="128" src="docs/widgets/clock-cyberpunk.png" alt="Uhr, Cyberpunk">
 
-Uhrzeit, Datum und Kalenderwoche; Sekunden optional, Farbe wählbar.
+Uhrzeit, Datum und Kalenderwoche (Cyberpunk: der Balken zeigt den Fortschritt der Stunde); Farbe wählbar (Simple). 24- oder 12-Stunden-Anzeige (AM/PM). Datumsformat *Auto* (folgt der App-Sprache), `DD.MM.YYYY`, `MM/DD/YYYY`, `DD/MM/YYYY`, `YYYY-MM-DD`, `D MMM YYYY` oder `MMM D, YYYY`.
 
 Themes *Cyberpunk* (links) und *Simple* (rechts).
 

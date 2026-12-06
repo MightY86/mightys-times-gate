@@ -131,7 +131,17 @@ const modules = new Map<string, WidgetModule>();
 const moduleErrors = new Map<string, string>();
 const slots: Slot[] = [];
 
-async function loadModules(list: { id: string; source: string }[]): Promise<void> {
+/** Source of every widget at the last load, to tell which widgets a change in the folder affects. */
+let widgetSources = new Map<string, string>();
+
+/** Imports all widgets; returns the ids whose source is new, changed or gone since the last load. */
+async function loadModules(list: { id: string; source: string }[]): Promise<Set<string>> {
+  const next = new Map(list.map((w) => [w.id, w.source]));
+  const changed = new Set<string>();
+  for (const id of new Set([...widgetSources.keys(), ...next.keys()])) {
+    if (widgetSources.get(id) !== next.get(id)) changed.add(id);
+  }
+  widgetSources = next;
   modules.clear();
   moduleErrors.clear();
   for (const w of list) {
@@ -148,6 +158,7 @@ async function loadModules(list: { id: string; source: string }[]): Promise<void
       URL.revokeObjectURL(url);
     }
   }
+  return changed;
 }
 
 const lang = (): Lang => (config.language === 'de' ? 'de' : 'en');
@@ -1152,9 +1163,16 @@ async function init(): Promise<void> {
 
   api.on('fonts', (list: string[]) => { fonts = list; for (const slot of slots) buildOptions(slot); });
   api.on('claude', (s: any) => { claude = s; showClaude(); });
+  // A widget file was saved: only restart the screens showing a changed widget. Restarting all of them would
+  // send every animation to the device again at once, which can make it hang.
   api.on('widgets', async (list: { id: string; source: string }[]) => {
-    await loadModules(list);
-    for (const slot of slots) { fillSelect(slot); startSlot(slot); }
+    const changed = await loadModules(list);
+    for (const slot of slots) {
+      fillSelect(slot);
+      const id = config.screens[slot.index].widget;
+      if (id && changed.has(id)) startSlot(slot);
+      else if (id && modules.has(id)) slot.mod = modules.get(id)!; // same source, keeps running
+    }
   });
 
   setupLight();

@@ -94,7 +94,7 @@ Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times
 
 <img align="right" width="128" src="docs/widgets/clock-simple.png" alt="Clock, Simple"> <img align="right" width="128" src="docs/widgets/clock-cyberpunk.png" alt="Clock, Cyberpunk">
 
-Time, date and calendar week; optional seconds, color selectable.
+Time, date and calendar week (Cyberpunk: the bar shows the progress of the hour); color selectable (Simple). 24-hour or 12-hour time (AM/PM). Date format *Auto* (follows the app language), `DD.MM.YYYY`, `MM/DD/YYYY`, `DD/MM/YYYY`, `YYYY-MM-DD`, `D MMM YYYY` or `MMM D, YYYY`.
 
 Themes *Cyberpunk* (left) and *Simple* (right).
 
