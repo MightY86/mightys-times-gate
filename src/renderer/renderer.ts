@@ -253,6 +253,7 @@ function buildOptions(slot: Slot): void {
       config.screens[slot.index].font = select.value;
       select.style.fontFamily = `"${select.value}"`;
       persist();
+      redraw(slot);
     });
     label.append(select);
     slot.optsEl.append(label);
@@ -284,6 +285,7 @@ function buildOptions(slot: Slot): void {
       select.addEventListener('change', () => {
         values[key] = select.value;
         persist();
+        redraw(slot);
       });
       label.append(select);
       slot.optsEl.append(label);
@@ -303,6 +305,7 @@ function buildOptions(slot: Slot): void {
     input.addEventListener('change', () => {
       values[key] = typeof def === 'boolean' ? input.checked : typeof def === 'number' ? Number(input.value) : input.value;
       persist();
+      redraw(slot);
     });
     label.append(input);
     slot.optsEl.append(label);
@@ -401,6 +404,17 @@ async function pump(slot: Slot): Promise<void> {
     setStatus(slot, ui('sendFailed', res.error), true);
   }
   if (slot.pending) pump(slot);
+}
+
+/**
+ * An option or the font changed: draw a still-image widget right away instead of waiting for its interval
+ * (animated widgets notice the change on their next state check anyway).
+ */
+function redraw(slot: Slot): void {
+  if (!slot.mod?.draw || slot.mod.drawFrame || slot.mod.gifs) return;
+  slot.gen++; // a draw that is still running must not start a second loop
+  clearTimeout(slot.timer);
+  tick(slot, slot.gen);
 }
 
 async function tick(slot: Slot, gen: number): Promise<void> {

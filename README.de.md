@@ -93,21 +93,103 @@ Die Einstellungen liegen in `config.json` (installierte App: in `%APPDATA%\Might
 
 ## Mitgelieferte Widgets
 
-| Widget | Inhalt |
-| --- | --- |
-| Uhr | Uhrzeit, Datum, Kalenderwoche – Theme *Simple* oder *Cyberpunk* |
-| System | CPU- und RAM-Auslastung |
-| Temperatur | CPU- und GPU-Temperatur, GPU-Lüfter und -Leistung |
-| System + Temperatur | RAM, CPU, CPU-°C und GPU-°C als senkrechte Balken |
-| Git-Status | lokales Repo: Name, letzter Commit, Commit-Zeit, ausgehende und eingehende Commits |
-| Feedreader | die neuesten 9 Überschriften eines Atom- oder RSS-Feeds (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 pro Seite, Seitenwechsel als Animation |
-| Claude-Status | Projekt, aktueller Schritt und Tätigkeit von Claude Code |
-| Claude-NPC | animierte Figur je Claude-Zustand (GIFs in `widgets/claude-npc/`) |
-| Claude-NPC (Pixel) | dieselbe Idee, komplett im Code gezeichnet |
-| Text | einfachstes Beispiel: fester Text |
-| GIF-Datei, Video-Datei, Bild | eingebaut: Datei wählen, Ausschnitt in der Vorschau ziehen, Mausrad zoomt |
+### Uhr
 
-Viele Widgets bieten die Themes *Cyberpunk* (voreingestellt) und *Simple*.
+<img align="right" width="128" src="docs/widgets/clock-simple.png" alt="Uhr, Simple"> <img align="right" width="128" src="docs/widgets/clock-cyberpunk.png" alt="Uhr, Cyberpunk">
+
+Uhrzeit, Datum und Kalenderwoche; Sekunden optional, Farbe wählbar.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### System
+
+<img align="right" width="128" src="docs/widgets/system-simple.png" alt="System, Simple"> <img align="right" width="128" src="docs/widgets/system-cyberpunk.png" alt="System, Cyberpunk">
+
+CPU- und RAM-Auslastung.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Temperatur
+
+<img align="right" width="128" src="docs/widgets/temperature-simple.png" alt="Temperatur, Simple"> <img align="right" width="128" src="docs/widgets/temperature-cyberpunk.png" alt="Temperatur, Cyberpunk">
+
+CPU- und GPU-Temperatur, GPU-Lüfter und -Leistung; Warnfarben ab einstellbaren Grenzwerten.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### System + Temperatur
+
+<img align="right" width="128" src="docs/widgets/system-temperature-simple.png" alt="System + Temperatur, Simple"> <img align="right" width="128" src="docs/widgets/system-temperature-cyberpunk.png" alt="System + Temperatur, Cyberpunk">
+
+RAM, CPU, CPU-°C und GPU-°C als senkrechte Balken.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Git-Repo
+
+<img align="right" width="128" src="docs/widgets/git-repo-simple.png" alt="Git-Repo, Simple"> <img align="right" width="128" src="docs/widgets/git-repo-cyberpunk.png" alt="Git-Repo, Cyberpunk">
+
+Ein lokales Repository: Name, Besitzer, letzter Commit und sein Alter, ausgehende, eingehende und nicht committete Änderungen. Holt in einstellbarem Abstand vom Remote ab. Die Statuslampe (Cyberpunk) bzw. der Kopfbalken (Simple) wird grün, wenn alles gepusht und committet ist.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Feedreader
+
+<img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feedreader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feedreader, Cyberpunk">
+
+Die neuesten 9 Überschriften eines Atom- oder RSS-Feeds (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 pro Seite. Die Seitenwechsel stecken in der Animation, die App sendet daher nur bei neuen Überschriften.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Claude-Status
+
+<img align="right" width="128" src="docs/widgets/claude-status-simple.png" alt="Claude-Status, Simple"> <img align="right" width="128" src="docs/widgets/claude-status-cyberpunk.png" alt="Claude-Status, Cyberpunk">
+
+Projekt, aktueller Schritt und Tätigkeit von [Claude Code](#claude-code-anbindung).
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Claude-NPC
+
+Eine animierte Figur je Claude-Zustand (GIFs in `widgets/claude-npc/`, durch eigene ersetzbar).
+
+| denkt | liest | codet | wartet | fertig | schläft |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| <img width="104" src="docs/widgets/claude-npc-thinking.gif" alt="Claude-NPC: denkt"> | <img width="104" src="docs/widgets/claude-npc-reading.gif" alt="Claude-NPC: liest"> | <img width="104" src="docs/widgets/claude-npc-coding.gif" alt="Claude-NPC: codet"> | <img width="104" src="docs/widgets/claude-npc-waiting.gif" alt="Claude-NPC: wartet"> | <img width="104" src="docs/widgets/claude-npc-done.gif" alt="Claude-NPC: fertig"> | <img width="104" src="docs/widgets/claude-npc-sleeping.gif" alt="Claude-NPC: schläft"> |
+
+### Claude-NPC (gezeichnet)
+
+Dieselbe Idee, komplett im Code gezeichnet; Körperfarbe wählbar. Jubelt eine Weile, nachdem Claude fertig ist.
+
+| denkt | liest | codet | wartet | jubelt | wartet ab | schläft |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| <img width="88" src="docs/widgets/claude-npc-pixel-thinking.gif" alt="Claude-NPC (gezeichnet): denkt"> | <img width="88" src="docs/widgets/claude-npc-pixel-reading.gif" alt="Claude-NPC (gezeichnet): liest"> | <img width="88" src="docs/widgets/claude-npc-pixel-coding.gif" alt="Claude-NPC (gezeichnet): codet"> | <img width="88" src="docs/widgets/claude-npc-pixel-waiting.gif" alt="Claude-NPC (gezeichnet): wartet"> | <img width="88" src="docs/widgets/claude-npc-pixel-cheering.gif" alt="Claude-NPC (gezeichnet): jubelt"> | <img width="88" src="docs/widgets/claude-npc-pixel-standing.gif" alt="Claude-NPC (gezeichnet): wartet ab"> | <img width="88" src="docs/widgets/claude-npc-pixel-sleeping.gif" alt="Claude-NPC (gezeichnet): schläft"> |
+
+### Text
+
+<img align="right" width="128" src="docs/widgets/text.png" alt="Text">
+
+Das einfachste Beispiel: fester Text in wählbarer Farbe und Größe.
+
+<br clear="right">
+
+### Bild-, GIF- und Video-Datei
+
+Eingebaut: Datei wählen, Ausschnitt in der Vorschau ziehen, das Mausrad zoomt. Videos können sich über zwei Screens erstrecken.
 
 **Grenzen für Animationen:** höchstens 600 Bilder und 3,8 MB pro GIF. Größere Dateien spielt das Gerät nicht
 vollständig ab, sehr große lassen es abstürzen. Ein Video über zwei Screens lädt jede Hälfte einzeln; exakt

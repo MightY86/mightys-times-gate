@@ -90,21 +90,103 @@ Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times
 
 ## Included widgets
 
-| Widget | Content |
-| --- | --- |
-| Clock | time, date, calendar week – theme *Simple* or *Cyberpunk* |
-| System | CPU and RAM usage |
-| Temperature | CPU and GPU temperature, GPU fan and power draw |
-| System + Temperature | RAM, CPU, CPU °C and GPU °C as vertical bars |
-| Git Repo | local repository: name, last commit, commit time, outgoing and incoming commits |
-| Feed Reader | the latest 9 headlines of an Atom or RSS feed (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 per page, animated page changes |
-| Claude Status | project, current step and activity of Claude Code |
-| Claude NPC | animated character for each Claude state (GIFs in `widgets/claude-npc/`) |
-| Claude NPC (pixel) | the same idea, drawn entirely in code |
-| Text | simplest example: fixed text |
-| Image, GIF and video file | built in: pick a file, drag the crop region in the preview, mouse wheel zooms |
+### Clock
 
-Many widgets offer the themes *Cyberpunk* (default) and *Simple*.
+<img align="right" width="128" src="docs/widgets/clock-simple.png" alt="Clock, Simple"> <img align="right" width="128" src="docs/widgets/clock-cyberpunk.png" alt="Clock, Cyberpunk">
+
+Time, date and calendar week; optional seconds, color selectable.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### System
+
+<img align="right" width="128" src="docs/widgets/system-simple.png" alt="System, Simple"> <img align="right" width="128" src="docs/widgets/system-cyberpunk.png" alt="System, Cyberpunk">
+
+CPU and RAM usage.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Temperature
+
+<img align="right" width="128" src="docs/widgets/temperature-simple.png" alt="Temperature, Simple"> <img align="right" width="128" src="docs/widgets/temperature-cyberpunk.png" alt="Temperature, Cyberpunk">
+
+CPU and GPU temperature, GPU fan and power draw; warning colors from adjustable thresholds.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### System + Temperature
+
+<img align="right" width="128" src="docs/widgets/system-temperature-simple.png" alt="System + Temperature, Simple"> <img align="right" width="128" src="docs/widgets/system-temperature-cyberpunk.png" alt="System + Temperature, Cyberpunk">
+
+RAM, CPU, CPU °C and GPU °C as vertical bars.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Git Repo
+
+<img align="right" width="128" src="docs/widgets/git-repo-simple.png" alt="Git Repo, Simple"> <img align="right" width="128" src="docs/widgets/git-repo-cyberpunk.png" alt="Git Repo, Cyberpunk">
+
+A local repository: name, owner, last commit and its age, outgoing, incoming and uncommitted changes. Fetches from the remote at a set interval. The status light (Cyberpunk) or header (Simple) turns green when everything is pushed and committed.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Feed Reader
+
+<img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feed Reader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feed Reader, Cyberpunk">
+
+The latest 9 headlines of an Atom or RSS feed (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 per page. The page changes are part of the animation, so the app only sends when there are new headlines.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Claude Status
+
+<img align="right" width="128" src="docs/widgets/claude-status-simple.png" alt="Claude Status, Simple"> <img align="right" width="128" src="docs/widgets/claude-status-cyberpunk.png" alt="Claude Status, Cyberpunk">
+
+Project, current step and activity of [Claude Code](#claude-code-integration).
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Claude NPC
+
+An animated character for each Claude state (GIFs in `widgets/claude-npc/`, replaceable with your own).
+
+| thinking | reading | coding | waiting | done | sleeping |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| <img width="104" src="docs/widgets/claude-npc-thinking.gif" alt="Claude NPC: thinking"> | <img width="104" src="docs/widgets/claude-npc-reading.gif" alt="Claude NPC: reading"> | <img width="104" src="docs/widgets/claude-npc-coding.gif" alt="Claude NPC: coding"> | <img width="104" src="docs/widgets/claude-npc-waiting.gif" alt="Claude NPC: waiting"> | <img width="104" src="docs/widgets/claude-npc-done.gif" alt="Claude NPC: done"> | <img width="104" src="docs/widgets/claude-npc-sleeping.gif" alt="Claude NPC: sleeping"> |
+
+### Claude NPC (pixel)
+
+The same idea, drawn entirely in code; body color selectable. Cheers for a while after Claude has finished.
+
+| thinking | reading | coding | waiting | cheering | idle | sleeping |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| <img width="88" src="docs/widgets/claude-npc-pixel-thinking.gif" alt="Claude NPC (pixel): thinking"> | <img width="88" src="docs/widgets/claude-npc-pixel-reading.gif" alt="Claude NPC (pixel): reading"> | <img width="88" src="docs/widgets/claude-npc-pixel-coding.gif" alt="Claude NPC (pixel): coding"> | <img width="88" src="docs/widgets/claude-npc-pixel-waiting.gif" alt="Claude NPC (pixel): waiting"> | <img width="88" src="docs/widgets/claude-npc-pixel-cheering.gif" alt="Claude NPC (pixel): cheering"> | <img width="88" src="docs/widgets/claude-npc-pixel-standing.gif" alt="Claude NPC (pixel): idle"> | <img width="88" src="docs/widgets/claude-npc-pixel-sleeping.gif" alt="Claude NPC (pixel): sleeping"> |
+
+### Text
+
+<img align="right" width="128" src="docs/widgets/text.png" alt="Text">
+
+The simplest example: fixed text in a chosen color and size.
+
+<br clear="right">
+
+### Image, GIF and video file
+
+Built in: pick a file, drag the crop region in the preview, the mouse wheel zooms. Videos can span two screens.
 
 **Limits for animations:** at most 600 frames and 3.8 MB per GIF. The device doesn't play larger files completely,
 and very large ones crash it. A video spanning two screens loads each half separately, so they are not guaranteed
