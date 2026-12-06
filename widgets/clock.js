@@ -14,7 +14,7 @@ const DATE_FORMATS = ['Auto', 'DD.MM.YYYY', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM
 
 /** Date in the chosen format; "Auto" follows the app language. Month names come from the app language. */
 function formatDate(d, ctx) {
-  let fmt = String(ctx.options.datum || 'Auto');
+  let fmt = String(ctx.options.dateFormat || 'Auto');
   if (!DATE_FORMATS.includes(fmt) || fmt === 'Auto') fmt = ctx.lang === 'de' ? 'DD.MM.YYYY' : 'MM/DD/YYYY';
   const month = d.toLocaleDateString(ctx.locale, { month: 'short' });
   return fmt.replace(/YYYY|MMM|MM|DD|D/g, (token) => ({
@@ -25,7 +25,7 @@ function formatDate(d, ctx) {
 /** Hours and minutes; in 12-hour mode without a leading zero and with AM/PM. */
 function clockTime(d, ctx) {
   const mm = pad(d.getMinutes());
-  if (ctx.options.zeit !== '12h') return { hh: pad(d.getHours()), mm, ampm: '' };
+  if (ctx.options.time !== '12h') return { hh: pad(d.getHours()), mm, ampm: '' };
   return { hh: String(d.getHours() % 12 || 12), mm, ampm: d.getHours() < 12 ? 'AM' : 'PM' };
 }
 
@@ -51,7 +51,7 @@ function simple(g, ctx) {
 
   const { hh, mm, ampm } = clockTime(d, ctx);
   const time = `${hh}:${mm}`;
-  g.fillStyle = ctx.options.farbe;
+  g.fillStyle = ctx.options.color;
   if (ampm) {
     // AM/PM small next to the time; both together centred
     g.font = `bold 13px "${ctx.font}"`;
@@ -170,11 +170,11 @@ export default {
   name: { en: 'Clock', de: 'Uhr' },
   interval: 1000,  // notices the minute change within a second; only sent when the image changed (once a minute)
   sendGap: 1000,
-  options: { theme: 'Cyberpunk', zeit: '24h', datum: 'Auto', farbe: '#30c0ff' },
-  choices: { theme: ['Simple', 'Cyberpunk'], zeit: ['24h', '12h'], datum: DATE_FORMATS },
+  options: { theme: 'Cyberpunk', time: '24h', dateFormat: 'Auto', color: '#30c0ff' },
+  choices: { theme: ['Simple', 'Cyberpunk'], time: ['24h', '12h'], dateFormat: DATE_FORMATS },
   labels: {
-    theme: 'Theme', zeit: { en: 'Time', de: 'Uhrzeit' }, datum: { en: 'Date format', de: 'Datumsformat' },
-    farbe: { en: 'Color', de: 'Farbe' },
+    theme: 'Theme', time: { en: 'Time', de: 'Uhrzeit' }, dateFormat: { en: 'Date format', de: 'Datumsformat' },
+    color: { en: 'Color', de: 'Farbe' },
   },
 
   draw(g, ctx) {

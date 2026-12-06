@@ -238,14 +238,14 @@ export default {
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
   font: false,     // draws no text: no font selection
-  options: { farbe: '#e08a4a', schlafNach: 120, jubelDauer: 30 },
-  labels: { farbe: { en: 'Color', de: 'Farbe' }, schlafNach: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' }, jubelDauer: { en: 'Cheer for (s)', de: 'Jubeln für (s)' } },
+  options: { color: '#e08a4a', sleepAfter: 120, cheerFor: 30 },
+  labels: { color: { en: 'Color', de: 'Farbe' }, sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' }, cheerFor: { en: 'Cheer for (s)', de: 'Jubeln für (s)' } },
 
   state(ctx) {
     const c = ctx.claude;
     if (!c.updatedAt) return 'sleeping';
     const idle = (ctx.now.getTime() - c.updatedAt) / 1000;
-    const sleepAfter = Number(ctx.options.schlafNach) || 120;
+    const sleepAfter = Number(ctx.options.sleepAfter) || 120;
     if (c.state === 'working') {
       // a "working" session that hasn't reported anything for a long time is probably gone
       if (idle > Math.max(sleepAfter, 600)) return 'sleeping';
@@ -255,11 +255,11 @@ export default {
     }
     if (idle > sleepAfter) return 'sleeping';
     if (c.state === 'waiting') return 'waiting';
-    if (c.state === 'done' && idle < (Number(ctx.options.jubelDauer) || 30)) return 'cheering';
+    if (c.state === 'done' && idle < (Number(ctx.options.cheerFor) || 30)) return 'cheering';
     return 'standing';
   },
 
   drawFrame(g, ctx, state, k, n) {
-    (SCENES[state] ?? SCENES.standing)(g, String(ctx.options.farbe), k / n, k, n);
+    (SCENES[state] ?? SCENES.standing)(g, String(ctx.options.color), k / n, k, n);
   },
 };

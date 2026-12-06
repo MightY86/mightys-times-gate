@@ -8,7 +8,7 @@ type Localized = string | Partial<Record<Lang, string>>;
 
 interface WidgetModule {
   name?: Localized;
-  /** Display names for options: { minuten: { en: 'Minutes', de: 'Minuten' } }. Defaults to the option key. */
+  /** Display names for options: { minutes: { en: 'Minutes', de: 'Minuten' } }. Defaults to the option key. */
   labels?: Record<string, Localized>;
   /** false: the widget draws no text, so no font selection is shown. */
   font?: boolean;
@@ -18,7 +18,7 @@ interface WidgetModule {
   sendGap?: number;
   /** Configurable values with their defaults. */
   options?: Record<string, OptionValue>;
-  /** Options chosen via a dialog instead of typed: { ordner: 'folder' }. */
+  /** Options chosen via a dialog instead of typed: { folder: 'folder' }. */
   pick?: Record<string, 'folder'>;
   /** Options with a fixed set of choices (dropdown): { theme: ['Simple', 'Cyberpunk'] }. */
   choices?: Record<string, string[]>;
@@ -72,7 +72,7 @@ interface ScreenConfig {
   font?: string;
   options: Record<string, OptionValue>;
   /** What the right-hand neighbor showed before a two-screen video took it over. */
-  ersetzt?: ScreenConfig;
+  replaced?: ScreenConfig;
 }
 interface Config {
   deviceIp: string; devicePort: number; brightness: number; live: boolean; claudePort: number;
@@ -81,8 +81,8 @@ interface Config {
   light?: LightConfig;
 }
 interface LightConfig {
-  an: boolean; helligkeit: number; farbe: string; effekt: number; farbwechsel: boolean;
-  claude: boolean; farben: Record<string, string>; ruheNach: number;
+  on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
+  followClaude: boolean; colors: Record<string, string>; idleAfter: number;
 }
 
 interface Slot {
@@ -122,9 +122,9 @@ const MAX_FRAMES = 600;
 /** Built-in widget: a cropped section of a video as a loop, optionally spanning this and the next screen. */
 const VIDEO_ID = '@video';
 /** Marks the screen that shows the right half of a two-screen video. */
-const PART_ID = '@teil';
+const PART_ID = '@part';
 /** Built-in widget: a still image from an image file, crop region selectable. */
-const IMAGE_ID = '@bild';
+const IMAGE_ID = '@image';
 const DEFAULT_FONT = 'Segoe UI';
 let fonts: string[] = [DEFAULT_FONT];
 const modules = new Map<string, WidgetModule>();
@@ -218,11 +218,11 @@ function buildOptions(slot: Slot): void {
     button.addEventListener('click', async () => {
       const picked = await api.pickFile(ui('filterImage'), ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif']);
       if (!picked) return;
-      config.screens[slot.index].options = { datei: picked };
+      config.screens[slot.index].options = { file: picked };
       persist();
       startSlot(slot);
     });
-    fileRow(slot, o.datei, button);
+    fileRow(slot, o.file, button);
     const hint = document.createElement('div');
     hint.className = 'hint';
     hint.textContent = ui('cropHint');
@@ -234,13 +234,13 @@ function buildOptions(slot: Slot): void {
     return;
   }
   if (config.screens[slot.index].widget === GIF_ID) {
-    const file = String(config.screens[slot.index].options.datei ?? '');
+    const file = String(config.screens[slot.index].options.file ?? '');
     const button = document.createElement('button');
     button.textContent = ui('pickGif');
     button.addEventListener('click', async () => {
       const picked = await api.pickFile('GIF', ['gif']);
       if (!picked) return;
-      config.screens[slot.index].options.datei = picked;
+      config.screens[slot.index].options.file = picked;
       persist();
       startSlot(slot);
     });
@@ -593,7 +593,7 @@ function startSlot(slot: Slot): void {
     startVideo(slot, slot.gen).catch((e) => setStatus(slot, ui('videoError', e.message ?? e), true));
   } else if (id === PART_ID) {
     const master = config.screens[slot.index - 1];
-    if (master?.widget === VIDEO_ID && master.options.breit) {
+    if (master?.widget === VIDEO_ID && master.options.wide) {
       setStatus(slot, ui('rightHalfOf', slot.index));
     } else {
       config.screens[slot.index] = { widget: null, font: config.screens[slot.index].font, options: {} };
@@ -617,12 +617,12 @@ function startSlot(slot: Slot): void {
 /** Load an image file, draw the crop region and send it as a still image; dragging/mouse wheel changes the crop. */
 async function startImage(slot: Slot, gen: number): Promise<void> {
   const o = config.screens[slot.index].options;
-  if (!o.datei) {
+  if (!o.file) {
     setStatus(slot, ui('noImage'));
     return;
   }
   const img = new Image();
-  img.src = 'file:///' + encodeURI(String(o.datei).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  img.src = 'file:///' + encodeURI(String(o.file).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
     img.onerror = () => reject(new Error(ui('cannotRead')));
@@ -677,11 +677,11 @@ function buildVideoOptions(slot: Slot): void {
   pick.addEventListener('click', async () => {
     const picked = await api.pickFile(ui('filterVideo'), ['mp4', 'webm', 'mov', 'm4v', 'mkv']);
     if (!picked) return;
-    o.datei = picked;
+    o.file = picked;
     persist();
     startSlot(slot);
   });
-  fileRow(slot, o.datei, pick);
+  fileRow(slot, o.file, pick);
 
   const number = (text: string, key: string, def: number, step: string) => {
     const input = document.createElement('input');
@@ -697,18 +697,18 @@ function buildVideoOptions(slot: Slot): void {
     row(text, input);
   };
   number(ui('start'), 'start', 0, '0.5');
-  number(ui('duration'), 'dauer', 4, '0.5');
+  number(ui('duration'), 'duration', 4, '0.5');
   number(ui('fps'), 'fps', 10, '1');
 
   const wide = document.createElement('input');
   wide.type = 'checkbox';
-  wide.checked = Boolean(o.breit) && config.screens[i + 1]?.widget === PART_ID;
+  wide.checked = Boolean(o.wide) && config.screens[i + 1]?.widget === PART_ID;
   const last = i + 1 >= slots.length;
   wide.addEventListener('change', () => {
     if (last) {
       // The last screen has no right-hand neighbor: the video moves one screen to the left
       // and this screen becomes the right half.
-      config.screens[i - 1] = { widget: VIDEO_ID, font: config.screens[i - 1].font, options: { ...o, breit: true } };
+      config.screens[i - 1] = { widget: VIDEO_ID, font: config.screens[i - 1].font, options: { ...o, wide: true } };
       config.screens[i] = { widget: PART_ID, font: config.screens[i].font, options: {} };
       persist();
       fillSelect(slots[i - 1]);
@@ -717,15 +717,15 @@ function buildVideoOptions(slot: Slot): void {
       startSlot(slots[i - 1]);
       return;
     }
-    o.breit = wide.checked;
+    o.wide = wide.checked;
     const next = slots[i + 1];
     if (wide.checked) {
       // remember what the neighbor showed so far, and restore it when switched off
-      if (config.screens[i + 1].widget !== PART_ID) config.screens[i].ersetzt = config.screens[i + 1];
+      if (config.screens[i + 1].widget !== PART_ID) config.screens[i].replaced = config.screens[i + 1];
       config.screens[i + 1] = { widget: PART_ID, font: config.screens[i + 1].font, options: {} };
     } else {
-      config.screens[i + 1] = config.screens[i].ersetzt ?? { widget: null, font: config.screens[i + 1].font, options: {} };
-      delete config.screens[i].ersetzt;
+      config.screens[i + 1] = config.screens[i].replaced ?? { widget: null, font: config.screens[i + 1].font, options: {} };
+      delete config.screens[i].replaced;
     }
     persist();
     fillSelect(next);
@@ -738,10 +738,10 @@ function buildVideoOptions(slot: Slot): void {
     const offset = document.createElement('input');
     offset.type = 'number';
     offset.step = '10';
-    offset.value = String(o.versatz ?? 0);
+    offset.value = String(o.offset ?? 0);
     offset.title = ui('offsetTitle');
     offset.addEventListener('change', () => {
-      o.versatz = Number(offset.value) || 0;
+      o.offset = Number(offset.value) || 0;
       persist();
       if (slot.resendRight) slot.resendRight();
       else startSlot(slot);
@@ -759,19 +759,19 @@ function buildVideoOptions(slot: Slot): void {
 async function startVideo(slot: Slot, gen: number): Promise<void> {
   const i = slot.index;
   const o = config.screens[i].options;
-  if (!o.datei) {
+  if (!o.file) {
     setStatus(slot, ui('noVideo'));
     return;
   }
   const next: Slot | undefined = slots[i + 1];
-  const wide = Boolean(o.breit) && config.screens[i + 1]?.widget === PART_ID && !!next;
+  const wide = Boolean(o.wide) && config.screens[i + 1]?.widget === PART_ID && !!next;
   const W = wide ? SIZE * 2 : SIZE;
 
   setStatus(slot, ui('readingVideo'));
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
-  video.src = 'file:///' + encodeURI(String(o.datei).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  video.src = 'file:///' + encodeURI(String(o.file).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
   await new Promise<void>((resolve, reject) => {
     video.onloadeddata = () => resolve();
     video.onerror = () => reject(new Error(ui('cannotReadVideo')));
@@ -821,7 +821,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
     const delay = clamp(Math.round(1000 / (Number(o.fps) || 10) / 10) * 10, 20, 1000);
     const fps = 1000 / delay;
     const start = Math.max(0, Number(o.start) || 0);
-    const wanted = Math.max(1, Math.round((Number(o.dauer) || 4) * fps));
+    const wanted = Math.max(1, Math.round((Number(o.duration) || 4) * fps));
     const count = Math.min(wanted, MAX_FRAMES);
     const left: ImageData[] = [];
     const right: ImageData[] = [];
@@ -853,7 +853,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
     const delays = left.map(() => delay);
     const bytes = (list: ImageData[]) => list.map((d) => new Uint8Array(d.data.buffer));
     const results = [await api.playAnimation(i, bytes(left), delays)];
-    const sendRight = () => api.playAnimation(i + 1, bytes(right), delays, results[0].startedAt, Number(o.versatz) || 0);
+    const sendRight = () => api.playAnimation(i + 1, bytes(right), delays, results[0].startedAt, Number(o.offset) || 0);
     if (wide && results[0].ok && alive(my)) results.push(await sendRight());
     if (!alive(my)) return;
     const report = () => {
@@ -868,7 +868,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
       slot.resendRight = async () => {
         if (!alive(my) || busy) return;
         busy = true;
-        setStatus(slot, ui('sendingBoth', Number(o.versatz) || 0));
+        setStatus(slot, ui('sendingBoth', Number(o.offset) || 0));
         results[0] = await api.playAnimation(i, bytes(left), delays);
         if (results[0].ok) results[1] = await sendRight();
         busy = false;
@@ -909,7 +909,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
 
 /** Read a GIF, center-crop each frame to 128x128, play it in the app and hand it to the device. */
 async function startGif(slot: Slot, gen: number): Promise<void> {
-  const file = config.screens[slot.index].options.datei;
+  const file = config.screens[slot.index].options.file;
   if (!file) {
     setStatus(slot, ui('noGif'));
     return;
@@ -997,7 +997,7 @@ function buildScreens(): void {
       const before = config.screens[i];
       // Dissolve a two-screen video when either half gets something else
       if (before.widget === PART_ID && config.screens[i - 1]?.widget === VIDEO_ID) {
-        config.screens[i - 1].options.breit = false;
+        config.screens[i - 1].options.wide = false;
         setTimeout(() => startSlot(slots[i - 1]));
       }
       if (before.widget === VIDEO_ID && config.screens[i + 1]?.widget === PART_ID) {
@@ -1023,7 +1023,7 @@ function showClaude(): void {
 }
 
 const MOODS: [string, UiKey][] = [
-  ['denkt', 'moodThinking'], ['liest', 'moodReading'], ['codet', 'moodCoding'], ['wartet', 'moodWaiting'], ['fertig', 'moodDone'],
+  ['thinking', 'moodThinking'], ['reading', 'moodReading'], ['coding', 'moodCoding'], ['waiting', 'moodWaiting'], ['done', 'moodDone'],
 ];
 
 /** Light bar: values from the config (from the device the first time); every change goes to the main process via persist(). */
@@ -1051,32 +1051,32 @@ async function setupLight(): Promise<void> {
   const follow = $<HTMLInputElement>('lightClaude');
   const moods = $('lightMoods');
   for (let i = 0; i < 12; i++) effect.add(new Option(String(i), String(i)));
-  on.checked = l.an;
-  color.value = l.farbe;
-  bright.value = String(l.helligkeit);
-  effect.value = String(l.effekt);
-  cycle.checked = l.farbwechsel;
-  follow.checked = l.claude;
+  on.checked = l.on;
+  color.value = l.color;
+  bright.value = String(l.brightness);
+  effect.value = String(l.effect);
+  cycle.checked = l.colorCycle;
+  follow.checked = l.followClaude;
   for (const [key, label] of MOODS) {
     const lab = document.createElement('label');
     const input = document.createElement('input');
     input.type = 'color';
-    input.value = l.farben[key];
-    input.addEventListener('input', () => { l.farben[key] = input.value; persist(); });
+    input.value = l.colors[key];
+    input.addEventListener('input', () => { l.colors[key] = input.value; persist(); });
     const text = document.createElement('span');
     text.dataset.i18n = label;
     text.textContent = ui(label);
     lab.append(text, input);
     moods.append(lab);
   }
-  const showMoods = () => { moods.style.display = l.claude ? 'flex' : 'none'; };
+  const showMoods = () => { moods.style.display = l.followClaude ? 'flex' : 'none'; };
   showMoods();
-  on.addEventListener('change', () => { l.an = on.checked; persist(); });
-  color.addEventListener('input', () => { l.farbe = color.value; persist(); });
-  bright.addEventListener('change', () => { l.helligkeit = Number(bright.value); persist(); });
-  effect.addEventListener('change', () => { l.effekt = Number(effect.value); persist(); });
-  cycle.addEventListener('change', () => { l.farbwechsel = cycle.checked; persist(); });
-  follow.addEventListener('change', () => { l.claude = follow.checked; showMoods(); persist(); });
+  on.addEventListener('change', () => { l.on = on.checked; persist(); });
+  color.addEventListener('input', () => { l.color = color.value; persist(); });
+  bright.addEventListener('change', () => { l.brightness = Number(bright.value); persist(); });
+  effect.addEventListener('change', () => { l.effect = Number(effect.value); persist(); });
+  cycle.addEventListener('change', () => { l.colorCycle = cycle.checked; persist(); });
+  follow.addEventListener('change', () => { l.followClaude = follow.checked; showMoods(); persist(); });
 }
 
 async function init(): Promise<void> {

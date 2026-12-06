@@ -15,7 +15,7 @@ function glow(g, color, blur) {
 /** The four columns: fraction 0..1 for the bar, text above it, color per segment. */
 function columns(ctx, t) {
   const warm = Number(ctx.options.warm) || 70;
-  const hot = Number(ctx.options.heiss) || 85;
+  const hot = Number(ctx.options.hot) || 85;
   const load = (v) => (v >= 0.9 ? PINK : v >= 0.7 ? YELLOW : null);
   const heat = (deg) => (deg >= hot ? PINK : deg >= warm ? YELLOW : null);
   const ram = ctx.sys.memUsed / ctx.sys.memTotal;
@@ -116,9 +116,9 @@ export default {
   name: { en: 'System + Temperature', de: 'System + Temperatur' },
   interval: 3000,
   sendGap: 5000,
-  options: { theme: 'Cyberpunk', warm: 70, heiss: 85 },
+  options: { theme: 'Cyberpunk', warm: 70, hot: 85 },
   choices: { theme: ['Simple', 'Cyberpunk'] },
-  labels: { theme: 'Theme', warm: { en: 'Warm from (°C)', de: 'Warm ab (°C)' }, heiss: { en: 'Hot from (°C)', de: 'Heiß ab (°C)' } },
+  labels: { theme: 'Theme', warm: { en: 'Warm from (°C)', de: 'Warm ab (°C)' }, hot: { en: 'Hot from (°C)', de: 'Heiß ab (°C)' } },
 
   async draw(g, ctx) {
     const t = await ctx.temps();

@@ -29,6 +29,7 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 /**
  * Installed app: copy the bundled widgets into the data folder. A file is replaced by a newer bundled
  * version only if the user hasn't changed it (the hashes of the last copied versions are in .bundled.json).
+ * Files an update no longer ships (e.g. renamed widgets) are removed, again only if unchanged.
  */
 function syncBundledWidgets(): void {
   if (!INSTALLED) return;
@@ -39,8 +40,10 @@ function syncBundledWidgets(): void {
   try { copied = JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { /* first start */ }
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
     .flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+  const shipped = new Set<string>();
   for (const file of walk(source)) {
     const rel = path.relative(source, file);
+    shipped.add(rel);
     const target = path.join(WIDGET_DIR, rel);
     const bundled = hash(file);
     const exists = fs.existsSync(target);
@@ -48,6 +51,12 @@ function syncBundledWidgets(): void {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(file, target);
     copied[rel] = bundled;
+  }
+  for (const rel of Object.keys(copied)) {
+    if (shipped.has(rel)) continue;
+    const target = path.join(WIDGET_DIR, rel);
+    if (fs.existsSync(target) && hash(target) === copied[rel]) fs.rmSync(target);
+    delete copied[rel];
   }
   fs.mkdirSync(WIDGET_DIR, { recursive: true });
   fs.writeFileSync(registry, JSON.stringify(copied, null, 2));
@@ -83,6 +92,61 @@ function defaultConfig(): Config {
   };
 }
 
+// Configurations saved by older versions used German names. They are converted when loading,
+// so updating keeps the user's settings; the new names are written with the next save.
+
+/** Renamed widget ids (old → new). */
+const RENAMED_WIDGETS: Record<string, string> = { uhr: 'clock', temperatur: 'temperature', '@bild': '@image', '@teil': '@part' };
+
+/** Renamed options (old → new), per widget id (new id). */
+const FILE_OPTIONS = { datei: 'file', breit: 'wide', versatz: 'offset', dauer: 'duration' };
+const RENAMED_OPTIONS: Record<string, Record<string, string>> = {
+  clock: { farbe: 'color', zeit: 'time', datum: 'dateFormat' },
+  feed: { titel: 'title', minuten: 'refreshMinutes' },
+  'git-status': { ordner: 'folder', fetchMinuten: 'fetchMinutes' },
+  'claude-status': { schrift: 'textSize', groesse: 'textSize' },
+  'claude-npc': { schlafNach: 'sleepAfter' },
+  'claude-npc-pixel': { farbe: 'color', schlafNach: 'sleepAfter', jubelDauer: 'cheerFor' },
+  temperature: { heiss: 'hot' },
+  'system-temp': { heiss: 'hot' },
+  text: { farbe: 'color', groesse: 'size' },
+  '@image': FILE_OPTIONS,
+  '@gif': FILE_OPTIONS,
+  '@video': FILE_OPTIONS,
+};
+
+/** Renamed light settings and Claude moods (old → new). */
+const RENAMED_LIGHT = {
+  an: 'on', helligkeit: 'brightness', farbe: 'color', effekt: 'effect', farbwechsel: 'colorCycle',
+  claude: 'followClaude', farben: 'colors', ruheNach: 'idleAfter',
+};
+const RENAMED_MOODS = { denkt: 'thinking', liest: 'reading', codet: 'coding', wartet: 'waiting', fertig: 'done' };
+
+/** Moves values from old keys to new ones; a value already stored under the new key wins. */
+function renameKeys(obj: Record<string, any> | undefined, renamed: Record<string, string>): void {
+  if (!obj) return;
+  for (const [from, to] of Object.entries(renamed)) {
+    if (!(from in obj)) continue;
+    if (!(to in obj)) obj[to] = obj[from];
+    delete obj[from];
+  }
+}
+
+function migrateScreen(screen: ScreenConfig & { replaced?: ScreenConfig; ersetzt?: ScreenConfig }): void {
+  if (screen.widget && RENAMED_WIDGETS[screen.widget]) screen.widget = RENAMED_WIDGETS[screen.widget];
+  renameKeys(screen.options, RENAMED_OPTIONS[screen.widget ?? ''] ?? {});
+  renameKeys(screen, { ersetzt: 'replaced' });
+  if (screen.replaced) migrateScreen(screen.replaced); // screen saved while a video spans it
+}
+
+function migrateConfig(cfg: Config): void {
+  cfg.screens.forEach(migrateScreen);
+  if (cfg.light) {
+    renameKeys(cfg.light as any, RENAMED_LIGHT);
+    renameKeys(cfg.light.colors, RENAMED_MOODS);
+  }
+}
+
 function loadConfig(): Config {
   const cfg = defaultConfig();
   try {
@@ -91,6 +155,7 @@ function loadConfig(): Config {
     /* first run */
   }
   while (cfg.screens.length < LCD_COUNT) cfg.screens.push({ widget: null, options: {} });
+  migrateConfig(cfg);
   return cfg;
 }
 
@@ -420,11 +485,11 @@ if (!app.requestSingleInstanceLock()) {
         const l = defaultLight();
         try {
           const d = await light.read();
-          l.an = d.OnOff !== 0;
-          l.helligkeit = Number(d.Brightness ?? l.helligkeit);
-          l.farbe = String(d.Color ?? l.farbe).toLowerCase();
-          l.farbwechsel = d.ColorCycle === 1;
-          l.effekt = Number(d.LightList?.[d.SelectLightIndex ?? 0]?.SelectEffect ?? 0);
+          l.on = d.OnOff !== 0;
+          l.brightness = Number(d.Brightness ?? l.brightness);
+          l.color = String(d.Color ?? l.color).toLowerCase();
+          l.colorCycle = d.ColorCycle === 1;
+          l.effect = Number(d.LightList?.[d.SelectLightIndex ?? 0]?.SelectEffect ?? 0);
         } catch (e: any) {
           return { light: null, status: tr('light', e.message ?? e) };
         }
@@ -551,7 +616,7 @@ if (!app.requestSingleInstanceLock()) {
     startMediaServer();
     claude.listen(config.claudePort);
     // Rewrite the shortcut on every start so it stays correct even after the project folder has moved
-    if (process.argv.includes('--autostart-an') || autostartEnabled()) setAutostart(true);
+    if (process.argv.includes('--autostart-on') || autostartEnabled()) setAutostart(true);
     createWindow();
     createTray();
   });

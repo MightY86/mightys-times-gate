@@ -41,9 +41,9 @@ function glow(g, color, blur) {
 
 /** Repo data for the configured folder: { repo } or { error: 'noRepo' | 'noGit' }. Keeps the last result if git fails. */
 async function load(ctx) {
-  if (!ctx.options.ordner) return { error: 'noRepo' };
+  if (!ctx.options.folder) return { error: 'noRepo' };
   try {
-    ctx.state.last = await ctx.git(String(ctx.options.ordner), Number(ctx.options.fetchMinuten) || 0);
+    ctx.state.last = await ctx.git(String(ctx.options.folder), Number(ctx.options.fetchMinutes) || 0);
   } catch {
     if (!ctx.state.last) return { error: 'noGit' };
   }
@@ -225,13 +225,13 @@ export default {
   interval(ctx) {
     const r = ctx.state.last;
     const young = !r || ctx.now.getTime() - r.time < 3600000;
-    return young ? 60000 : Math.max(1, Number(ctx.options.fetchMinuten) || 5) * 60000;
+    return young ? 60000 : Math.max(1, Number(ctx.options.fetchMinutes) || 5) * 60000;
   },
   sendGap: 5000,
-  options: { ordner: '', fetchMinuten: 5, theme: 'Cyberpunk' },
+  options: { folder: '', fetchMinutes: 5, theme: 'Cyberpunk' },
   choices: { theme: ['Simple', 'Cyberpunk'] },
-  pick: { ordner: 'folder' },
-  labels: { fetchMinuten: { en: 'Fetch every (min)', de: 'Abholen alle (min)' }, theme: 'Theme' },
+  pick: { folder: 'folder' },
+  labels: { fetchMinutes: { en: 'Fetch every (min)', de: 'Abholen alle (min)' }, theme: 'Theme' },
 
   async draw(g, ctx) {
     const t = TEXT[ctx.lang] ?? TEXT.en;

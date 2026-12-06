@@ -9,8 +9,8 @@ export default {
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
   font: false,     // shows only GIFs: no font selection
-  options: { schlafNach: 120 },
-  labels: { schlafNach: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
+  options: { sleepAfter: 120 },
+  labels: { sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
 
   gifs: {
     thinking: 'claude-npc/thinking.gif', // working, without a tool
@@ -25,7 +25,7 @@ export default {
     const c = ctx.claude;
     if (!c.updatedAt) return 'sleeping';
     const idle = (ctx.now.getTime() - c.updatedAt) / 1000;
-    const sleepAfter = Number(ctx.options.schlafNach) || 120;
+    const sleepAfter = Number(ctx.options.sleepAfter) || 120;
     if (c.state === 'working') {
       // a "working" session that hasn't reported anything for a long time is probably gone
       if (idle > Math.max(sleepAfter, 600)) return 'sleeping';

@@ -68,7 +68,7 @@ function cyberpunk(g, ctx) {
   }
 
   // Current step of the task list, with a pink bar in front
-  const size = Number(ctx.options.groesse) || 13;
+  const size = Number(ctx.options.textSize) || 13;
   if (c.step) {
     g.font = `bold ${size}px "${f}"`;
     const wrapped = ctx.wrap(c.step, 106).slice(0, 2);
@@ -101,8 +101,8 @@ export default {
   name: 'Claude Status',
   interval: 250,   // notice status changes quickly …
   sendGap: 1000,   // … but send at most one image per second
-  options: { theme: 'Cyberpunk', groesse: 13 },
-  labels: { theme: 'Theme', groesse: { en: 'Text size', de: 'Schriftgröße' } },
+  options: { theme: 'Cyberpunk', textSize: 13 },
+  labels: { theme: 'Theme', textSize: { en: 'Text size', de: 'Schriftgröße' } },
   choices: { theme: ['Simple', 'Cyberpunk'] },
 
   draw(g, ctx) {
@@ -129,7 +129,7 @@ export default {
     }
 
     // Current step of the task list
-    const size = Number(ctx.options.groesse) || 13;
+    const size = Number(ctx.options.textSize) || 13;
     if (c.step) {
       g.fillStyle = color;
       g.font = `bold ${size}px "${ctx.font}"`;

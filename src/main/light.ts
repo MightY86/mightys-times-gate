@@ -4,52 +4,52 @@ import type { Divoom } from './divoom';
 import type { ClaudeStatus } from './claudeStatus';
 import type { TextKey } from './i18n';
 
-export type LightMood = 'denkt' | 'liest' | 'codet' | 'wartet' | 'fertig';
+export type LightMood = 'thinking' | 'reading' | 'coding' | 'waiting' | 'done';
 
 export interface LightConfig {
-  an: boolean;
-  helligkeit: number;
-  farbe: string;
+  on: boolean;
+  brightness: number;
+  color: string;
   /** Number of the light effect on the device (0–11). */
-  effekt: number;
+  effect: number;
   /** Color cycles through the spectrum on its own (ColorCycle). */
-  farbwechsel: boolean;
+  colorCycle: boolean;
   /** Color follows the Claude status; without activity the fixed color applies. */
-  claude: boolean;
-  farben: Record<LightMood, string>;
+  followClaude: boolean;
+  colors: Record<LightMood, string>;
   /** Seconds without an event after which the fixed color applies again. */
-  ruheNach: number;
+  idleAfter: number;
 }
 
 export function defaultLight(): LightConfig {
   return {
-    an: true,
-    helligkeit: 100,
-    farbe: '#f6700e',
-    effekt: 0,
-    farbwechsel: false,
-    claude: false,
-    farben: { denkt: '#b96bff', liest: '#00f0ff', codet: '#ff2a6d', wartet: '#fcee0a', fertig: '#39ff14' },
-    ruheNach: 120,
+    on: true,
+    brightness: 100,
+    color: '#f6700e',
+    effect: 0,
+    colorCycle: false,
+    followClaude: false,
+    colors: { thinking: '#b96bff', reading: '#00f0ff', coding: '#ff2a6d', waiting: '#fcee0a', done: '#39ff14' },
+    idleAfter: 120,
   };
 }
 
-// Tools that count as "codet" (coding) or "liest" (reading)
+// Tools that count as coding or reading
 const CODE = /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/;
 const RESEARCH = /^(Read|Grep|Glob|WebSearch|WebFetch|Agent|Task|ToolSearch|Skill)$|browser|read|search|find|navigate|get_page|screenshot|list/i;
 
-export function claudeMood(c: ClaudeStatus, ruheNach: number, now = Date.now()): LightMood | null {
+export function claudeMood(c: ClaudeStatus, idleAfter: number, now = Date.now()): LightMood | null {
   if (!c.updatedAt) return null;
   const idle = (now - c.updatedAt) / 1000;
   if (c.state === 'working') {
-    if (idle > Math.max(ruheNach, 600)) return null;
-    if (CODE.test(c.tool)) return 'codet';
-    if (c.tool && RESEARCH.test(c.tool)) return 'liest';
-    return 'denkt';
+    if (idle > Math.max(idleAfter, 600)) return null;
+    if (CODE.test(c.tool)) return 'coding';
+    if (c.tool && RESEARCH.test(c.tool)) return 'reading';
+    return 'thinking';
   }
-  if (idle > ruheNach) return null;
-  if (c.state === 'waiting') return 'wartet';
-  if (c.state === 'done') return 'fertig';
+  if (idle > idleAfter) return null;
+  if (c.state === 'waiting') return 'waiting';
+  if (c.state === 'done') return 'done';
   return null;
 }
 
@@ -73,7 +73,7 @@ export class LightController {
     private onStatus: (text: string) => void,
     private t: (key: TextKey, ...args: (string | number)[]) => string,
   ) {
-    // Detect time-based transitions (e.g. "fertig" → idle) even without a new event
+    // Detect time-based transitions (e.g. "done" → idle) even without a new event
     setInterval(() => this.update(), 5000);
   }
 
@@ -94,18 +94,18 @@ export class LightController {
   /** The setting the device should have right now. */
   private wanted(cfg: LightConfig): { body: any; mood: LightMood | null } | null {
     if (!this.device) return null;
-    const mood = cfg.claude && this.claude ? claudeMood(this.claude, Number(cfg.ruheNach) || 120) : null;
+    const mood = cfg.followClaude && this.claude ? claudeMood(this.claude, Number(cfg.idleAfter) || 120) : null;
     const index = Number(this.device.SelectLightIndex) || 0;
     const list = (this.device.LightList ?? [{ SelectEffect: 0 }]).map((l: any, i: number) =>
-      i === index ? { ...l, SelectEffect: Math.round(Number(cfg.effekt) || 0) } : l);
+      i === index ? { ...l, SelectEffect: Math.round(Number(cfg.effect) || 0) } : l);
     const body = {
-      OnOff: cfg.an ? 1 : 0,
+      OnOff: cfg.on ? 1 : 0,
       KeyOnOff: this.device.KeyOnOff ?? 1,
-      Brightness: Math.max(0, Math.min(100, Math.round(Number(cfg.helligkeit)))),
+      Brightness: Math.max(0, Math.min(100, Math.round(Number(cfg.brightness)))),
       SelectLightIndex: index,
       // No color cycling while showing a Claude color, otherwise the status color wouldn't be visible
-      ColorCycle: cfg.farbwechsel && !mood ? 1 : 0,
-      Color: mood ? cfg.farben[mood] : cfg.farbe,
+      ColorCycle: cfg.colorCycle && !mood ? 1 : 0,
+      Color: mood ? cfg.colors[mood] : cfg.color,
       LightList: list,
     };
     return { body, mood };
@@ -138,7 +138,7 @@ export class LightController {
       this.device = { ...this.device, ...w.body };
       const { mood, body } = w;
       this.report(() => {
-        const what = mood ? this.t('lightClaude', this.t(mood)) : this.t(cfg.an ? 'lightFixed' : 'lightOff');
+        const what = mood ? this.t('lightClaude', this.t(mood)) : this.t(cfg.on ? 'lightFixed' : 'lightOff');
         return this.t('light', `${what} (${body.Color})`);
       });
     } catch (e: any) {

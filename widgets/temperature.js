@@ -22,7 +22,7 @@ function simple(g, ctx, t) {
     g.font = `13px "${ctx.font}"`;
     g.fillText(label, 6, y + 8);
     g.textAlign = 'right';
-    g.fillStyle = value == null ? '#666a75' : value >= ctx.options.heiss ? '#ff5a5a' : value >= ctx.options.warm ? '#f0a030' : '#fff';
+    g.fillStyle = value == null ? '#666a75' : value >= ctx.options.hot ? '#ff5a5a' : value >= ctx.options.warm ? '#f0a030' : '#fff';
     g.font = `bold 30px "${ctx.font}"`;
     g.fillText(show(value), 122, y);
   };
@@ -33,7 +33,7 @@ function simple(g, ctx, t) {
 function cyberpunk(g, ctx, t) {
   const f = ctx.font;
   const warm = Number(ctx.options.warm) || 70;
-  const hot = Number(ctx.options.heiss) || 85;
+  const hot = Number(ctx.options.hot) || 85;
   g.textBaseline = 'top';
   g.textAlign = 'left';
 
@@ -71,7 +71,7 @@ function cyberpunk(g, ctx, t) {
   g.fillRect(112, 8, 8, 8);
   glow(g, 'transparent', 0);
 
-  // Value with a segmented bar from 20 to 100 °C; segments turn yellow from "warm" and pink from "heiss"
+  // Value with a segmented bar from 20 to 100 °C; segments turn yellow from "warm" and pink from "hot"
   const bar = (label, value, y) => {
     const color = heat(value, warm, hot);
     g.textAlign = 'left';
@@ -116,9 +116,9 @@ export default {
   name: { en: 'Temperature', de: 'Temperatur' },
   interval: 3000,
   sendGap: 5000,
-  options: { theme: 'Cyberpunk', warm: 70, heiss: 85 },
+  options: { theme: 'Cyberpunk', warm: 70, hot: 85 },
   choices: { theme: ['Simple', 'Cyberpunk'] },
-  labels: { theme: 'Theme', warm: { en: 'Warm from (°C)', de: 'Warm ab (°C)' }, heiss: { en: 'Hot from (°C)', de: 'Heiß ab (°C)' } },
+  labels: { theme: 'Theme', warm: { en: 'Warm from (°C)', de: 'Warm ab (°C)' }, hot: { en: 'Hot from (°C)', de: 'Heiß ab (°C)' } },
 
   async draw(g, ctx) {
     const t = await ctx.temps();

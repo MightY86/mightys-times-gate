@@ -206,9 +206,9 @@ export default {
   sendGap: 5000,
   frames: PAGES * STEP,
   delay: DELAY,
-  options: { url: '', titel: '', minuten: 10, theme: 'Cyberpunk' },
+  options: { url: '', title: '', refreshMinutes: 10, theme: 'Cyberpunk' },
   choices: { theme: ['Simple', 'Cyberpunk'] },
-  labels: { url: 'URL', titel: { en: 'Title', de: 'Titel' }, minuten: { en: 'Refresh (min)', de: 'Abruf alle (min)' }, theme: 'Theme' },
+  labels: { url: 'URL', title: { en: 'Title', de: 'Titel' }, refreshMinutes: { en: 'Refresh (min)', de: 'Abruf alle (min)' }, theme: 'Theme' },
 
   /** Fetches the feed in the background; the state is the current headlines – only new ones trigger a send. */
   state(ctx) {
@@ -216,7 +216,7 @@ export default {
     const url = String(ctx.options.url ?? '').trim();
     if (!url) return 'empty';
     if (s.url !== url) Object.assign(s, { url, feed: null, error: null, at: 0, loading: false });
-    const every = Math.max(1, Number(ctx.options.minuten) || 10) * 60000;
+    const every = Math.max(1, Number(ctx.options.refreshMinutes) || 10) * 60000;
     if (!s.loading && Date.now() - s.at >= (s.error && !s.feed ? 60000 : every)) {
       s.loading = true;
       s.at = Date.now();
@@ -240,7 +240,7 @@ export default {
   drawFrame(g, ctx, state, k) {
     const neon = ctx.options.theme !== 'Simple';
     const txt = TEXT[ctx.lang] ?? TEXT.en;
-    const label = String(ctx.options.titel || '') || 'FEED';
+    const label = String(ctx.options.title || '') || 'FEED';
     if (state === 'empty') return message(g, ctx, label, txt.empty, DIM, neon);
     if (state === 'loading') return message(g, ctx, label, txt.loading, CYAN, neon);
     if (state.startsWith('error:')) {
@@ -249,7 +249,7 @@ export default {
     }
 
     const feed = JSON.parse(state);
-    const name = String(ctx.options.titel || '') || feed.title || 'FEED';
+    const name = String(ctx.options.title || '') || feed.title || 'FEED';
     if (!feed.items.length) return message(g, ctx, name, txt.none, DIM, neon);
     const pages = Math.ceil(feed.items.length / PER_PAGE);
     const key = `${state}|${ctx.font}|${neon}`;

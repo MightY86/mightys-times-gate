@@ -206,13 +206,13 @@ export default {
   name: 'Mein Widget',
   interval: 1000,                       // ms zwischen draw()-Aufrufen; auch als Funktion (ctx) => ms
   sendGap: 3000,                        // Mindestabstand zwischen zwei Bildern ans Gerät
-  options: { farbe: '#ff0000', n: 3 },  // erscheinen als Eingabefelder unter dem Screen
+  options: { color: '#ff0000', n: 3 },  // erscheinen als Eingabefelder unter dem Screen
   choices: { theme: ['A', 'B'] },       // optional: Option als Dropdown
-  pick: { ordner: 'folder' },           // optional: Option per Ordner-Dialog
-  labels: { farbe: { en: 'Color', de: 'Farbe' } }, // optional: Beschriftung der Optionen je Sprache
+  pick: { folder: 'folder' },           // optional: Option per Ordner-Dialog
+  labels: { color: { en: 'Color', de: 'Farbe' } }, // optional: Beschriftung der Optionen je Sprache
   // font: false,                       // optional: Widget zeichnet keinen Text – blendet die Schriftauswahl aus
   draw(g, ctx) {                        // g = CanvasRenderingContext2D, 128×128, schwarz vorbelegt
-    g.fillStyle = ctx.options.farbe;
+    g.fillStyle = ctx.options.color;
     g.fillText(ctx.now.toLocaleTimeString(), 10, 60);
   },
 };
@@ -259,10 +259,10 @@ export default {
 | `state` | Objekt, das zwischen den Aufrufen erhalten bleibt |
 | `sys` | `{ cpu, memUsed, memTotal }` |
 | `temps()` | `{ cpu, cpuSource, gpu, gpuName, gpuLoad, gpuFan, gpuPower }` in °C bzw. % / W |
-| `git(ordner, fetchMinuten)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
+| `git(folder, fetchMinutes)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
 | `claude` | `{ state, activity, step, project, tool }` – was Claude Code gerade tut |
 | `fetchText(url)`, `fetchJson(url)` | Web-Abrufe ohne CORS-Einschränkung, Zeichensatz wird erkannt |
-| `wrap(text, breite)` | Text in Zeilen umbrechen |
+| `wrap(text, width)` | Text in Zeilen umbrechen |
 
 ## Claude-Code-Anbindung
 
