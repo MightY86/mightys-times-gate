@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column;
+  background: #15161a; color: #d8d9de; font: 13px/1.4 "Segoe UI", sans-serif;
+}
+header, footer, .bar {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #1c1d22;
+}
+.bar { border-top: 1px solid #2a2c33; flex-wrap: wrap; }
+input[type=color] { width: 32px; height: 24px; padding: 1px; vertical-align: middle; }
+#lightMoods { display: flex; gap: 8px; align-items: center; }
+#lightMoods label { display: flex; align-items: center; gap: 3px; font-size: 12px; }
+footer { margin-top: auto; }
+.spacer { flex: 1; }
+.muted { color: #8a8c95; }
+input, select, button {
+  background: #24262d; color: inherit; border: 1px solid #353741; border-radius: 4px;
+  padding: 4px 6px; font: inherit;
+}
+button { cursor: pointer; }
+button:hover { background: #2e3039; }
+input[type=range] { padding: 0; vertical-align: middle; }
+input[type=checkbox] { vertical-align: middle; }
+
+#screens { display: flex; gap: 14px; padding: 18px 14px; justify-content: center; flex-wrap: wrap; }
+.screen { width: 200px; display: flex; flex-direction: column; gap: 8px; }
+.screen h3 { margin: 0; font-size: 12px; font-weight: 600; color: #8a8c95; }
+.screen canvas {
+  width: 200px; height: 200px; background: #000; border: 1px solid #353741; border-radius: 6px;
+  image-rendering: pixelated;
+}
+.screen select { width: 100%; }
+.opts { display: flex; flex-direction: column; gap: 4px; }
+.opts label { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.opts input:not([type=checkbox]), .opts select { width: 120px; }
+.opts .file { display: flex; flex-direction: column; gap: 4px; }
+.opts .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opts .hint { font-size: 11px; color: #8a8c95; }
+.screen canvas.crop { cursor: grab; }
+.status { font-size: 11px; color: #8a8c95; min-height: 16px; word-break: break-word; }
+.status.err { color: #ff7b72; }
+
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #555; }
+.dot.working { background: #f0a030; }
+.dot.waiting { background: #ff5a5a; }
+.dot.done { background: #4cc66a; }

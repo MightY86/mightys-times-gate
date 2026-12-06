@@ -1,0 +1,220 @@
+# MightY's Times Gate
+
+Desktop-App (Electron + TypeScript) für die **Divoom Times Gate**: Jeder der fünf 128×128-Screens bekommt ein Widget –
+Uhr, Systemauslastung, Temperaturen, Git-Status, Feedreader, GIFs, Videos oder ein eigenes, in wenigen Zeilen
+geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anzeige dessen, was
+[Claude Code](https://claude.com/claude-code) gerade tut.
+
+## Inhalt
+
+- [Funktionen](#funktionen)
+- [Voraussetzungen](#voraussetzungen)
+- [Installation und Start](#installation-und-start)
+- [Bedienung](#bedienung)
+- [Mitgelieferte Widgets](#mitgelieferte-widgets)
+- [Eigene Widgets schreiben](#eigene-widgets-schreiben)
+- [Claude-Code-Anbindung](#claude-code-anbindung)
+- [Umgebungslicht](#umgebungslicht)
+- [Autostart](#autostart)
+- [Geräte-API (Times Gate)](#geräte-api-times-gate)
+- [Projektstruktur](#projektstruktur)
+- [Lizenz](#lizenz)
+
+## Funktionen
+
+- Vorschau aller fünf Screens in der App, Widget und Schriftart pro Screen wählbar
+- Widgets als einfache JavaScript-Dateien, die beim Speichern sofort neu geladen werden
+- Standbilder **und** Animationen: Animationen werden als GIF erzeugt und vom Gerät selbst abgespielt
+- Es wird nur gesendet, wenn sich das Bild tatsächlich ändert
+- GIF- und Video-Dateien (Ausschnitt per Maus wählbar, Videos auch über zwei Screens)
+- Umgebungslicht: Farbe, Helligkeit, Effekt – auf Wunsch passend zum Claude-Status
+- Läuft im Infobereich weiter, optional mit Windows-Autostart
+
+## Voraussetzungen
+
+- Windows 10/11 (Autostart, Temperaturen und Programmdatei sind auf Windows ausgelegt)
+- [Node.js](https://nodejs.org/) 20 oder neuer
+- Divoom Times Gate im selben Netzwerk
+- Für Animationen: Die Windows-Firewall muss eingehende Verbindungen zur App erlauben (das Gerät holt die GIFs von der App ab)
+- Optional: NVIDIA-Grafikkarte (`nvidia-smi`) für die GPU-Temperatur,
+  [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) für die echte CPU-Kerntemperatur
+
+## Installation und Start
+
+```powershell
+npm install
+npm start
+```
+
+`npm start` baut das Projekt und startet die App. Optional:
+
+```powershell
+npm run make-exe
+```
+
+legt eine Programmdatei „MightY's Times Gate.exe“ mit eigenem Symbol an, damit die App im Task-Manager nicht
+„Electron“ heißt. Nach einem `npm install`, das Electron aktualisiert, den Befehl wiederholen.
+
+## Bedienung
+
+1. Oben die IP-Adresse der Times Gate eintragen oder **Suchen** klicken (findet Geräte im selben Netz über den Divoom-Dienst).
+2. Unter jedem Screen ein Widget wählen; seine Einstellungen erscheinen darunter.
+3. **Live senden** schickt die Inhalte ans Gerät, **Alle Screens senden** überträgt alles erneut
+   (z. B. nachdem am Gerät selbst etwas umgestellt wurde).
+
+Schließen oder Minimieren legt die App in den Infobereich (rechts unten); beendet wird sie über **Beenden** im Menü des Symbols.
+Die Einstellungen liegen in `config.json` im Projektordner.
+
+## Mitgelieferte Widgets
+
+| Widget | Inhalt |
+| --- | --- |
+| Uhr | Uhrzeit, Datum, Kalenderwoche – Theme *Simple* oder *Cyberpunk* |
+| System | CPU- und RAM-Auslastung |
+| Temperatur | CPU- und GPU-Temperatur, GPU-Lüfter und -Leistung |
+| System + Temperatur | RAM, CPU, CPU-°C und GPU-°C als senkrechte Balken |
+| Git-Status | lokales Repo: Name, letzter Commit, Commit-Zeit, ausgehende und eingehende Commits |
+| Feedreader | die neuesten 9 Überschriften eines Atom- oder RSS-Feeds (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 pro Seite, Seitenwechsel als Animation |
+| Claude-Status | Projekt, aktueller Schritt und Tätigkeit von Claude Code |
+| Claude-NPC | animierte Figur je Claude-Zustand (GIFs in `widgets/claude-npc/`) |
+| Claude-NPC (Pixel) | dieselbe Idee, komplett im Code gezeichnet |
+| Text | einfachstes Beispiel: fester Text |
+| GIF-Datei, Video-Datei, Bild | eingebaut: Datei wählen, Ausschnitt in der Vorschau ziehen, Mausrad zoomt |
+
+Viele Widgets bieten die Themes *Simple* und *Cyberpunk*.
+
+**Grenzen für Animationen:** höchstens 600 Bilder und 3,8 MB pro GIF. Größere Dateien spielt das Gerät nicht
+vollständig ab, sehr große lassen es abstürzen. Ein Video über zwei Screens lädt jede Hälfte einzeln; exakt
+synchron laufen sie daher nicht garantiert (Versatz einstellbar).
+
+## Eigene Widgets schreiben
+
+Jede `.js`-Datei in `widgets/` ist ein Widget. Speichern lädt es sofort neu; **Widgets-Ordner** in der App öffnet den Ordner.
+
+### Standbild
+
+```js
+export default {
+  name: 'Mein Widget',
+  interval: 1000,                       // ms zwischen draw()-Aufrufen; auch als Funktion (ctx) => ms
+  sendGap: 3000,                        // Mindestabstand zwischen zwei Bildern ans Gerät
+  options: { farbe: '#ff0000', n: 3 },  // erscheinen als Eingabefelder unter dem Screen
+  choices: { theme: ['A', 'B'] },       // optional: Option als Dropdown
+  pick: { ordner: 'folder' },           // optional: Option per Ordner-Dialog
+  draw(g, ctx) {                        // g = CanvasRenderingContext2D, 128×128, schwarz vorbelegt
+    g.fillStyle = ctx.options.farbe;
+    g.fillText(ctx.now.toLocaleTimeString(), 10, 60);
+  },
+};
+```
+
+`draw` darf `async` sein. Gesendet wird nur, wenn sich das Bild gegenüber dem zuletzt gesendeten geändert hat:
+`interval` bestimmt, wie schnell eine Änderung bemerkt wird, `sendGap`, wie dicht Bilder aufeinander folgen dürfen.
+
+### Animation
+
+Statt `draw` liefert das Widget je Zustand eine Endlosschleife. Bei jedem Zustandswechsel geht die passende Schleife als GIF ans Gerät:
+
+```js
+export default {
+  name: 'Mein animiertes Widget',
+  frames: 16,     // Bilder pro Schleife
+  delay: 120,     // ms pro Bild (10-ms-Schritte, für alle Bilder gleich – das Gerät kennt keine unterschiedlichen Dauern)
+  interval: 500,  // so oft wird state() abgefragt
+  sendGap: 4000,  // Mindestabstand zwischen zwei Schleifen ans Gerät
+  state(ctx) { return ctx.claude.state; },
+  drawFrame(g, ctx, state, k, n) { /* Bild k von n zeichnen */ },
+};
+```
+
+Alternativ fertige GIF-Dateien je Zustand (Pfade relativ zu `widgets/`, jedes Bild wird mittig auf 128×128 zugeschnitten):
+
+```js
+export default {
+  name: 'Mein Charakter',
+  gifs: { working: 'mein-charakter/arbeitet.gif', idle: 'mein-charakter/wartet.gif' },
+  state(ctx) { return ctx.claude.state === 'working' ? 'working' : 'idle'; },
+};
+```
+
+### Kontext `ctx`
+
+| Feld | Inhalt |
+| --- | --- |
+| `now` | aktuelles `Date` |
+| `options` | eingestellte Werte |
+| `font` | pro Screen gewählte Schriftart, z. B. ``g.font = `bold 20px "${ctx.font}"` `` |
+| `state` | Objekt, das zwischen den Aufrufen erhalten bleibt |
+| `sys` | `{ cpu, memUsed, memTotal }` |
+| `temps()` | `{ cpu, cpuSource, gpu, gpuName, gpuLoad, gpuFan, gpuPower }` in °C bzw. % / W |
+| `git(ordner, fetchMinuten)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
+| `claude` | `{ state, activity, step, project, tool }` – was Claude Code gerade tut |
+| `fetchText(url)`, `fetchJson(url)` | Web-Abrufe ohne CORS-Einschränkung, Zeichensatz wird erkannt |
+| `wrap(text, breite)` | Text in Zeilen umbrechen |
+
+## Claude-Code-Anbindung
+
+Die App lauscht auf `127.0.0.1:47800`. Claude-Code-Hooks melden dorthin jeden Schritt:
+
+```powershell
+npm run install-hooks
+```
+
+Das trägt die Hooks in `~/.claude/settings.json` ein (eine Sicherung wird daneben abgelegt);
+`npm run uninstall-hooks` entfernt sie wieder. Genutzt wird der Status von den Claude-Widgets und vom Umgebungslicht.
+
+## Umgebungslicht
+
+Die Zeile **Licht** steuert die seitliche RGB-Beleuchtung der Times Gate: an/aus, Farbe, Helligkeit, Effekt (0–11)
+und automatischen Farbwechsel. Beim ersten Start übernimmt die App die Einstellung vom Gerät.
+
+Mit **folgt Claude** zeigt das Licht den Claude-Status in einer eigenen Farbe je Zustand
+(denkt, liest, codet, wartet, fertig). Ohne Aktivität kehrt es nach zwei Minuten zur festen Farbe zurück.
+
+## Autostart
+
+Im Menü des Symbols im Infobereich schaltet **Mit Windows starten** den Autostart ein. Die App legt dazu eine Verknüpfung
+im Autostart-Ordner (`shell:startup`) an und startet bei der Anmeldung ohne Fenster. Vorher einmal `npm run build`
+(oder `npm start`) ausführen.
+
+Ohne Autostart lässt sich die App unabhängig von einem Terminal so starten:
+
+```powershell
+Start-Process ".\node_modules\electron\dist\electron.exe" -ArgumentList '"."'
+```
+
+## Geräte-API (Times Gate)
+
+Divoom hat für die Times Gate keine offizielle API-Dokumentation veröffentlicht. Diese Befehle wurden am Gerät ermittelt
+und werden von der App benutzt – alle als `POST http://<ip>:9000/divoom_api` mit JSON-Körper `{ "Command": … }`:
+
+| Befehl | Zweck |
+| --- | --- |
+| `Draw/SendHttpGif` | Standbild auf einen Screen: `LcdArray` (z. B. `[0,0,1,0,0]`), `PicData` = Base64-**JPEG**, `PicID` muss immer steigen |
+| `Device/PlayGif` | Animation: `LcdArray`, `FileName: [url]` – das Gerät lädt das GIF selbst von der URL |
+| `Channel/SetBrightness` | Helligkeit der Screens |
+| `Channel/GetOnOffScreen` | Erreichbarkeit prüfen |
+| `Channel/GetRGBInfo` / `Channel/SetRGBInfo` | Umgebungslicht lesen/setzen: `OnOff, KeyOnOff, Brightness, SelectLightIndex, ColorCycle, Color, LightList: [{ SelectEffect }]` – beim Setzen immer die vollständige Einstellung senden |
+| `Channel/GetClockInfo`, `Device/GetWeatherInfo` | bekannt, aber nicht verwendet |
+
+Beobachtungen:
+
+- Unbekannte Befehle beantwortet das Gerät mit `"Only accept JSON parameters"`, bekannte mit `ReturnCode 0`.
+- Bilder mit einer `PicID`, die kleiner ist als eine schon gesehene, werden stillschweigend verworfen; die App zählt daher ab der aktuellen Unixzeit.
+- Befehle brauchen etwa 500 ms Abstand; parallele Uploads lassen das Gerät hängen.
+- Innerhalb eines GIFs spielt das Gerät alle Bilder im selben Takt ab.
+
+## Projektstruktur
+
+```
+src/main/        Hauptprozess: Gerät, Medienserver, Claude-Status, Licht, Tray, Autostart
+src/renderer/    Oberfläche und Widget-Laufzeit
+src/preload.ts   Brücke zwischen Oberfläche und Hauptprozess
+widgets/         Widgets (werden zur Laufzeit geladen)
+scripts/         Temperaturabfrage, Claude-Hooks, Programmdatei
+assets/          App-Symbol
+```
+
+## Lizenz
+
+[MIT](LICENSE). „Divoom“ und „Times Gate“ sind Marken von Divoom; dieses Projekt steht in keiner Verbindung zu Divoom.

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file: https:; media-src 'self' file: blob:">
+  <title>MightY's Times Gate</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <label>Gerät <input id="ip" placeholder="IP-Adresse" size="14"></label>
+    <button id="discover">Suchen</button>
+    <span id="deviceInfo" class="muted"></span>
+    <label>Helligkeit <input id="brightness" type="range" min="0" max="100"></label>
+    <label><input id="live" type="checkbox"> Live senden</label>
+    <button id="syncAll" title="Schickt den aktuellen Inhalt aller Screens erneut ans Gerät">Alle Screens senden</button>
+    <span class="spacer"></span>
+    <button id="openWidgets">Widgets-Ordner</button>
+  </header>
+
+  <section id="light" class="bar">
+    <strong>Licht</strong>
+    <label><input id="lightOn" type="checkbox"> an</label>
+    <label>Farbe <input id="lightColor" type="color"></label>
+    <label>Helligkeit <input id="lightBrightness" type="range" min="0" max="100"></label>
+    <label>Effekt <select id="lightEffect"></select></label>
+    <label title="Farbe wandert von selbst durch das Spektrum"><input id="lightCycle" type="checkbox"> Farbwechsel</label>
+    <label title="Während Claude arbeitet, zeigt das Licht den Status"><input id="lightClaude" type="checkbox"> folgt Claude</label>
+    <span id="lightMoods"></span>
+    <span class="spacer"></span>
+    <span id="lightInfo" class="muted"></span>
+  </section>
+
+  <main id="screens"></main>
+
+  <footer>
+    <span class="dot" id="claudeDot"></span>
+    <span id="claudeLine" class="muted">Claude: noch keine Ereignisse (Hooks mit „npm run install-hooks“ einrichten)</span>
+  </footer>
+
+  <script src="../../dist/renderer/renderer.js"></script>
+</body>
+</html>
