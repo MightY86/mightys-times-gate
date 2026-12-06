@@ -9,6 +9,8 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 
 ![MightY's Times Gate: Vorschau der fünf Screens mit Claude-Status, Claude-NPC, Feedreader, Uhr und Git-Repo](docs/screenshot.png)
 
+![Die Divoom Times Gate mit denselben fünf Widgets](docs/device.jpg)
+
 ## Inhalt
 
 - [Funktionen](#funktionen)

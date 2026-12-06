@@ -8,6 +8,8 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 
 ![MightY's Times Gate: preview of the five screens with Claude status, Claude NPC, feed reader, clock and Git repo](docs/screenshot.png)
 
+![The Divoom Times Gate showing the same five widgets](docs/device.jpg)
+
 ## Contents
 
 - [Features](#features)
