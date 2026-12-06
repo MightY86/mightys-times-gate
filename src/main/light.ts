@@ -1,7 +1,8 @@
-// Umgebungslicht der Times Gate: feste Einstellung aus der App oder Farbe nach dem Claude-Status.
-// Gesendet wird nur, wenn sich die gewünschte Einstellung ändert.
+// Times Gate ambient light: fixed setting from the app, or a color based on the Claude status.
+// Only sent when the desired setting changes.
 import type { Divoom } from './divoom';
 import type { ClaudeStatus } from './claudeStatus';
+import type { TextKey } from './i18n';
 
 export type LightMood = 'denkt' | 'liest' | 'codet' | 'wartet' | 'fertig';
 
@@ -9,14 +10,14 @@ export interface LightConfig {
   an: boolean;
   helligkeit: number;
   farbe: string;
-  /** Nummer des Lichteffekts am Gerät (0–11). */
+  /** Number of the light effect on the device (0–11). */
   effekt: number;
-  /** Farbe wandert von selbst durch das Spektrum (ColorCycle). */
+  /** Color cycles through the spectrum on its own (ColorCycle). */
   farbwechsel: boolean;
-  /** Farbe folgt dem Claude-Status; ohne Aktivität gilt die feste Farbe. */
+  /** Color follows the Claude status; without activity the fixed color applies. */
   claude: boolean;
   farben: Record<LightMood, string>;
-  /** Sekunden ohne Ereignis, nach denen wieder die feste Farbe gilt. */
+  /** Seconds without an event after which the fixed color applies again. */
   ruheNach: number;
 }
 
@@ -33,7 +34,7 @@ export function defaultLight(): LightConfig {
   };
 }
 
-// Werkzeuge, die als "codet" bzw. "liest" zählen
+// Tools that count as "codet" (coding) or "liest" (reading)
 const CODE = /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/;
 const RESEARCH = /^(Read|Grep|Glob|WebSearch|WebFetch|Agent|Task|ToolSearch|Skill)$|browser|read|search|find|navigate|get_page|screenshot|list/i;
 
@@ -52,11 +53,11 @@ export function claudeMood(c: ClaudeStatus, ruheNach: number, now = Date.now()):
   return null;
 }
 
-/** Mindestabstand zwischen zwei Lichtbefehlen – Werkzeuge wechseln manchmal im Sekundentakt. */
+/** Minimum interval between two light commands – tools sometimes change every second. */
 const GAP_MS = 1500;
 
 export class LightController {
-  private device: any = null;     // zuletzt gelesene Einstellung des Geräts (für KeyOnOff, LightList …)
+  private device: any = null;     // last setting read from the device (for KeyOnOff, LightList …)
   private deviceIp = '';
   private sentKey = '';
   private sending = false;
@@ -69,8 +70,9 @@ export class LightController {
     private getDivoom: () => Divoom,
     private getConfig: () => LightConfig | undefined,
     private onStatus: (text: string) => void,
+    private t: (key: TextKey, ...args: (string | number)[]) => string,
   ) {
-    // Zeitabhängige Wechsel (z.B. "fertig" → Ruhe) auch ohne neues Ereignis erkennen
+    // Detect time-based transitions (e.g. "fertig" → idle) even without a new event
     setInterval(() => this.update(), 5000);
   }
 
@@ -79,7 +81,7 @@ export class LightController {
     this.update();
   }
 
-  /** Einstellung des Geräts lesen (z.B. als Startwert für die App). */
+  /** Read the device's setting (e.g. as the initial value for the app). */
   async read(): Promise<any> {
     const d = this.getDivoom();
     const info = await d.getRGBInfo();
@@ -88,7 +90,7 @@ export class LightController {
     return info;
   }
 
-  /** Die Einstellung, die jetzt am Gerät sein soll. */
+  /** The setting the device should have right now. */
   private wanted(cfg: LightConfig): { body: any; mood: LightMood | null } | null {
     if (!this.device) return null;
     const mood = cfg.claude && this.claude ? claudeMood(this.claude, Number(cfg.ruheNach) || 120) : null;
@@ -100,7 +102,7 @@ export class LightController {
       KeyOnOff: this.device.KeyOnOff ?? 1,
       Brightness: Math.max(0, Math.min(100, Math.round(Number(cfg.helligkeit)))),
       SelectLightIndex: index,
-      // Mit Claude-Farbe kein Farbwechsel, sonst wäre die Statusfarbe nicht zu sehen
+      // No color cycling while showing a Claude color, otherwise the status color wouldn't be visible
       ColorCycle: cfg.farbwechsel && !mood ? 1 : 0,
       Color: mood ? cfg.farben[mood] : cfg.farbe,
       LightList: list,
@@ -133,14 +135,15 @@ export class LightController {
       await d.setRGBInfo(w.body);
       this.sentKey = key;
       this.device = { ...this.device, ...w.body };
-      this.report(`Licht: ${w.mood ? `Claude ${w.mood}` : cfg.an ? 'feste Farbe' : 'aus'} (${w.body.Color})`);
+      const what = w.mood ? this.t('lightClaude', this.t(w.mood)) : this.t(cfg.an ? 'lightFixed' : 'lightOff');
+      this.report(this.t('light', `${what} (${w.body.Color})`));
     } catch (e: any) {
-      this.report(`Licht: ${e.message ?? e}`);
-      return; // nächster Versuch mit dem 5-s-Takt
+      this.report(this.t('light', e.message ?? e));
+      return; // next attempt on the 5 s tick
     } finally {
       this.sending = false;
     }
-    // Während des Sendens kann sich der Wunsch geändert haben
+    // The desired setting may have changed while sending
     const now = this.getConfig();
     const again = now && this.wanted(now);
     if (again && JSON.stringify(again.body) !== this.sentKey) setTimeout(() => this.update(), 100);

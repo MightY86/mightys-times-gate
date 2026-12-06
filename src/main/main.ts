@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClaudeStatusServer } from './claudeStatus';
 import { discover, Divoom, LCD_COUNT } from './divoom';
+import { text, TextKey } from './i18n';
 import { defaultLight, LightConfig, LightController } from './light';
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -23,8 +24,10 @@ interface Config {
   brightness: number;
   live: boolean;
   claudePort: number;
+  /** Language of the widgets and Claude status texts. */
+  language: 'en' | 'de';
   screens: ScreenConfig[];
-  /** Umgebungslicht; fehlt, bis die App die Einstellung einmal vom Gerät gelesen hat. */
+  /** Ambient light; missing until the app has read the setting from the device once. */
   light?: LightConfig;
 }
 
@@ -35,6 +38,7 @@ function defaultConfig(): Config {
     brightness: 80,
     live: true,
     claudePort: 47800,
+    language: 'en',
     screens: Array.from({ length: LCD_COUNT }, () => ({ widget: null, options: {} })),
   };
 }
@@ -44,22 +48,22 @@ function loadConfig(): Config {
   try {
     Object.assign(cfg, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')));
   } catch {
-    /* erste Ausführung */
+    /* first run */
   }
   while (cfg.screens.length < LCD_COUNT) cfg.screens.push({ widget: null, options: {} });
   return cfg;
 }
 
-/** Protokoll der Starts und Abstürze (start.log), hilfreich bei Problemen mit dem Autostart. */
+/** Log of starts and crashes (start.log), useful for troubleshooting autostart. */
 const START_LOG = path.join(ROOT, 'start.log');
 function logStart(text: string): void {
   try {
-    fs.appendFileSync(START_LOG, `${new Date().toLocaleString('de-DE')} ${text}
+    fs.appendFileSync(START_LOG, `${new Date().toISOString()} ${text}
 `);
-  } catch { /* nicht kritisch */ }
+  } catch { /* not critical */ }
 }
 logStart(`Start ${process.argv.slice(1).join(' ')}`);
-process.on('uncaughtException', (e) => { logStart(`Fehler: ${e.stack ?? e}`); console.error(e); });
+process.on('uncaughtException', (e) => { logStart(`Error: ${e.stack ?? e}`); console.error(e); });
 
 let config = loadConfig();
 let divoom = new Divoom(config.deviceIp, config.devicePort);
@@ -68,10 +72,12 @@ let tray: Tray | null = null;
 let quitting = false;
 
 function saveConfig(next: Config): void {
-  // Die Oberfläche kennt das Licht evtl. noch nicht (liest es erst nach dem Start) – dann nicht verlieren
+  // The UI may not know the light yet (it only reads it after startup) – don't lose it in that case
   if (!next.light && config.light) next.light = config.light;
+  const languageChanged = next.language !== config.language;
   config = next;
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  if (languageChanged) updateTrayMenu();
   if (divoom.ip !== config.deviceIp || divoom.port !== config.devicePort) {
     divoom = new Divoom(config.deviceIp, config.devicePort);
   }
@@ -94,7 +100,7 @@ function send(channel: string, payload: unknown): void {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-// CPU-Last aus zwei Messungen
+// CPU load from two measurements
 let lastCpu = os.cpus().map((c) => c.times);
 const lastFetch = new Map<string, number>();
 
@@ -105,12 +111,12 @@ function git(dir: string, args: string[], timeout = 8000): Promise<string> {
   });
 }
 
-/** Stand eines lokalen Repos: Name, letzter Commit, ausgehende/eingehende Commits, geänderte Dateien. */
+/** State of a local repo: name, last commit, outgoing/incoming commits, changed files. */
 async function gitInfo(dir: string, fetchMinutes: number) {
   const top = await git(dir, ['rev-parse', '--show-toplevel']);
   const remote = await git(top, ['remote', 'get-url', 'origin']).catch(() => '');
   const m = remote.match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/);
-  // eingehende Commits sieht man erst nach einem fetch – gedrosselt, im Hintergrund
+  // incoming commits only show up after a fetch – throttled, in the background
   let fetchError = '';
   if (remote && fetchMinutes > 0 && Date.now() - (lastFetch.get(top) ?? 0) > fetchMinutes * 60000) {
     lastFetch.set(top, Date.now());
@@ -135,7 +141,7 @@ interface Temps {
 let temps: Temps = { cpu: null, cpuSource: '', gpu: null, gpuName: '', gpuLoad: null, gpuFan: null, gpuPower: null, updatedAt: 0 };
 let tempsProc: ChildProcess | null = null;
 
-/** Startet beim ersten Bedarf scripts/temps.ps1 und liefert jeweils die zuletzt gemeldeten Werte. */
+/** Starts scripts/temps.ps1 on first use and always returns the most recently reported values. */
 function readTemps(): Temps {
   if (!tempsProc) {
     const script = path.join(ROOT, 'scripts', 'temps.ps1');
@@ -156,7 +162,7 @@ function readTemps(): Temps {
             gpuName: g[0] ?? '', gpu: num(g[1]), gpuLoad: num(g[2]), gpuFan: num(g[3]), gpuPower: num(g[4]),
             updatedAt: Date.now(),
           };
-        } catch { /* unvollständige Zeile */ }
+        } catch { /* incomplete line */ }
       }
     });
     tempsProc.on('exit', () => { tempsProc = null; });
@@ -181,7 +187,7 @@ function sysInfo() {
   };
 }
 
-// Installierte Schriftarten (für die Auswahl pro Screen); bis die Liste da ist, gilt eine kleine Grundauswahl.
+// Installed fonts (for the per-screen selection); until the list is available, a small default set applies.
 let fonts = ['Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Consolas', 'Courier New', 'Georgia', 'Impact'];
 function loadFonts(): void {
   execFile(
@@ -197,13 +203,13 @@ function loadFonts(): void {
   );
 }
 
-// --- Animationen: Die App kodiert ein GIF und stellt es im LAN bereit; das Gerät holt es sich ab. ---
+// --- Animations: the app encodes a GIF and serves it on the LAN; the device fetches it. ---
 const { GIFEncoder, quantize, applyPalette } = require('gifenc');
 const MEDIA_PORT = 47801;
-// Größere GIFs spielt das Gerät nicht zuverlässig ab, sehr große lassen es abstürzen.
+// The device doesn't play larger GIFs reliably; very large ones crash it.
 const MAX_GIF_BYTES = 3.8 * 1024 * 1024;
 const media = new Map<string, Buffer>();
-/** Wartende Uploads: wird aufgelöst, sobald das Gerät die Datei vollständig abgeholt hat. */
+/** Pending uploads: resolved as soon as the device has fetched the file completely. */
 const fetched = new Map<string, () => void>();
 
 function lanIp(): string | undefined {
@@ -223,12 +229,12 @@ function startMediaServer(): void {
       const name = (req.url ?? '').replace(/^\/m\//, '');
       const t = Date.now();
       res.on('close', () => {
-        console.log(`[medien] ${name} abgeholt (${Date.now() - t} ms${res.writableFinished ? '' : ', abgebrochen'})`);
+        console.log(`[media] ${name} downloaded (${Date.now() - t} ms${res.writableFinished ? '' : ', aborted'})`);
         if (res.writableFinished) fetched.get(name)?.();
       });
       res.writeHead(200, { 'Content-Type': 'image/gif', 'Content-Length': data.length }).end(data);
     })
-    .on('error', (e) => console.error('[medien] Server-Fehler:', e.message))
+    .on('error', (e) => console.error('[media] server error:', e.message))
     .listen(MEDIA_PORT, '0.0.0.0');
 }
 
@@ -242,20 +248,23 @@ function encodeGif(frames: Uint8Array[], delays: number[], size: number): Buffer
   return Buffer.from(gif.bytes());
 }
 
-const light = new LightController(() => divoom, () => config.light, (text) => send('light', text));
-const claude = new ClaudeStatusServer((s) => { send('claude', s); light.setClaude(s); });
+/** Text in the language chosen in the app. */
+const tr = (key: TextKey, ...args: (string | number)[]) => text(config.language, key, ...args);
 
-/** Mit --hidden (so startet der Autostart) bleibt das Fenster zu, die App sitzt nur im Infobereich. */
+const light = new LightController(() => divoom, () => config.light, (status) => send('light', status), tr);
+const claude = new ClaudeStatusServer((s) => { send('claude', s); light.setClaude(s); }, () => config.language);
+
+/** With --hidden (how autostart launches it) the window stays closed and the app sits only in the notification area. */
 const START_HIDDEN = process.argv.includes('--hidden');
 /**
- * Autostart über eine Verknüpfung im Autostart-Ordner: dieselbe electron.exe mit dem Projektordner, ohne Fenster.
- * (Der Registry-Eintrag von app.setLoginItemSettings wurde von Windows nicht zuverlässig ausgeführt.)
+ * Autostart via a shortcut in the Startup folder: the same electron.exe with the project folder, without a window.
+ * (Windows did not reliably run the registry entry created by app.setLoginItemSettings.)
  */
 const APP_NAME = "MightY's Times Gate";
 const STARTUP_DIR = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
 const STARTUP_LINK = path.join(STARTUP_DIR, `${APP_NAME}.lnk`);
 
-/** Kopie von electron.exe mit dem App-Namen als Beschreibung (npm run make-exe) – so heißt die App im Task-Manager. */
+/** Copy of electron.exe with the app name as its description (npm run make-exe) – that's the name shown in Task Manager. */
 const NAMED_EXE = path.join(path.dirname(process.execPath), `${APP_NAME}.exe`);
 
 function autostartEnabled(): boolean {
@@ -272,7 +281,7 @@ function setAutostart(on: boolean): void {
   } else {
     fs.rmSync(STARTUP_LINK, { force: true });
   }
-  console.log(`[autostart] ${on ? 'eingeschaltet' : 'ausgeschaltet'}`);
+  console.log(`[autostart] ${on ? 'enabled' : 'disabled'}`);
 }
 
 const ICON_FILE = path.join(ROOT, 'assets', 'icon.ico');
@@ -283,26 +292,26 @@ function createWindow(): void {
     width: 1120,
     height: 780,
     minWidth: 1120,
-    minHeight: 780, // die Video-Einstellungen sind die längste Spalte
+    minHeight: 780, // the video settings are the tallest column
     title: APP_NAME,
     icon: ICON_FILE,
     backgroundColor: '#15161a',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
-      backgroundThrottling: false, // Widgets laufen auch bei verstecktem Fenster weiter
+      backgroundThrottling: false, // widgets keep running while the window is hidden
     },
   });
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
   win.webContents.on('console-message', (e) => {
-    if (e.level === 'warning' || e.level === 'error') console.error(`[fenster] ${e.message}`);
+    if (e.level === 'warning' || e.level === 'error') console.error(`[window] ${e.message}`);
   });
-  // Minimieren legt das Fenster in den Infobereich statt in die Taskleiste
+  // Minimizing sends the window to the notification area instead of the taskbar
   win.on('minimize', () => win?.hide());
   win.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();
-      win?.hide(); // läuft im Tray weiter
+      win?.hide(); // keeps running in the tray
     }
   });
 }
@@ -313,25 +322,30 @@ function createTray(): void {
   for (let i = 0; i < size * size; i++) {
     const x = i % size;
     const y = (i / size) | 0;
-    const on = x % 3 !== 2 && y > 2 && y < 13; // fünf kleine "Screens"
+    const on = x % 3 !== 2 && y > 2 && y < 13; // five small "screens"
     buf.set(on ? [0x30, 0x90, 0xff, 0xff] : [0, 0, 0, 0], i * 4); // BGRA
   }
   const icon = nativeImage.createFromPath(ICON_FILE);
   tray = new Tray(icon.isEmpty() ? nativeImage.createFromBitmap(buf, { width: size, height: size }) : icon);
   tray.setToolTip(APP_NAME);
-  tray.setContextMenu(
+  updateTrayMenu();
+  tray.on('click', () => win?.show());
+}
+
+/** Tray menu in the current language (rebuilt when the language changes). */
+function updateTrayMenu(): void {
+  tray?.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Öffnen', click: () => win?.show() },
+      { label: tr('trayOpen'), click: () => win?.show() },
       {
-        label: 'Mit Windows starten',
+        label: tr('trayAutostart'),
         type: 'checkbox',
         checked: autostartEnabled(),
         click: (item) => setAutostart(item.checked),
       },
-      { label: 'Beenden', click: () => { quitting = true; app.quit(); } },
+      { label: tr('trayQuit'), click: () => { quitting = true; app.quit(); } },
     ]),
   );
-  tray.on('click', () => win?.show());
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -343,7 +357,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
     ipcMain.handle('saveConfig', (_e, next: Config) => saveConfig(next));
-    // Lichteinstellung für die Oberfläche; beim ersten Mal vom Gerät übernommen
+    // Light setting for the UI; taken from the device the first time
     ipcMain.handle('lightInit', async () => {
       if (!config.light) {
         const l = defaultLight();
@@ -355,7 +369,7 @@ if (!app.requestSingleInstanceLock()) {
           l.farbwechsel = d.ColorCycle === 1;
           l.effekt = Number(d.LightList?.[d.SelectLightIndex ?? 0]?.SelectEffect ?? 0);
         } catch (e: any) {
-          return { light: null, status: `Licht: ${e.message ?? e}` };
+          return { light: null, status: tr('light', e.message ?? e) };
         }
         saveConfig({ ...config, light: l });
       }
@@ -365,7 +379,7 @@ if (!app.requestSingleInstanceLock()) {
       const t = Date.now();
       try {
         await divoom.sendFrame(lcd, jpeg);
-        console.log(`[divoom] Screen ${lcd + 1} gesendet (${Date.now() - t} ms)`);
+        console.log(`[divoom] screen ${lcd + 1} sent (${Date.now() - t} ms)`);
         return { ok: true, ms: Date.now() - t };
       } catch (e: any) {
         console.error(`[divoom] Screen ${lcd + 1}: ${e.message}`);
@@ -376,10 +390,10 @@ if (!app.requestSingleInstanceLock()) {
       const t = Date.now();
       try {
         const ip = lanIp();
-        if (!ip) throw new Error('keine eigene Netzwerkadresse gefunden');
+        if (!ip) throw new Error(tr('noLanIp'));
         const gif = encodeGif(frames, delays, 128);
         if (gif.length > MAX_GIF_BYTES) {
-          throw new Error(`Animation zu groß (${(gif.length / 1048576).toFixed(1)} MB, Grenze 3,8 MB) – Dauer oder Bilder/s verringern`);
+          throw new Error(tr('gifTooLarge', (gif.length / 1048576).toFixed(1)));
         }
         for (const key of media.keys()) if (key.startsWith(`s${lcd}-`)) media.delete(key);
         const name = `s${lcd}-${Date.now()}.gif`;
@@ -389,23 +403,23 @@ if (!app.requestSingleInstanceLock()) {
           setTimeout(() => resolve(false), 30000);
         });
         if (syncWith) {
-          // Zweite Hälfte eines Zwei-Screen-Videos: genau ein Vielfaches der Schleifenlänge nach der ersten
-          // starten, dann laufen beide Screens im Gleichtakt.
+          // Second half of a two-screen video: start exactly a multiple of the loop length after the first,
+          // then both screens run in sync.
           const loop = delays.reduce((a, b) => a + b, 0);
-          // offset: von Hand eingestellter Versatz (positiv = diese Hälfte startet später)
+          // offset: manually set offset (positive = this half starts later)
           const wait = ((((loop - ((Date.now() - syncWith) % loop)) + offset) % loop) + loop) % loop;
-          console.log(`[divoom] Screen ${lcd + 1}: warte ${wait} ms für Gleichlauf (Schleife ${loop} ms, Versatz ${offset} ms)`);
+          console.log(`[divoom] screen ${lcd + 1}: waiting ${wait} ms to sync (loop ${loop} ms, offset ${offset} ms)`);
           await new Promise((r) => setTimeout(r, wait));
         }
         const startedAt = Date.now();
         await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`);
-        // Erst weitermachen, wenn das Gerät die Datei ganz geladen hat und sie abspielt: Kommt der nächste
-        // Befehl (z.B. die zweite Hälfte eines Zwei-Screen-Videos) zu früh, bleibt dieser Screen im Laden hängen.
+        // Only continue once the device has fully loaded the file and is playing it: if the next
+        // command (e.g. the second half of a two-screen video) comes too early, this screen gets stuck loading.
         const ok = await downloaded;
         fetched.delete(name);
-        if (!ok) throw new Error('Gerät hat die Animation nicht abgeholt (Firewall?)');
+        if (!ok) throw new Error(tr('notFetched'));
         await new Promise((r) => setTimeout(r, 2000));
-        console.log(`[divoom] Screen ${lcd + 1}: Animation, ${frames.length} Bilder, ${Math.round(gif.length / 1024)} kB (${Date.now() - t} ms)`);
+        console.log(`[divoom] screen ${lcd + 1}: animation, ${frames.length} frames, ${Math.round(gif.length / 1024)} kB (${Date.now() - t} ms)`);
         return { ok: true, ms: Date.now() - t, bytes: gif.length, startedAt };
       } catch (e: any) {
         console.error(`[divoom] Screen ${lcd + 1}: ${e.message}`);
@@ -424,7 +438,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('readFile', (_e, file: string) => fs.promises.readFile(file));
     ipcMain.handle('readWidgetFile', (_e, rel: string) => {
       const file = path.resolve(WIDGET_DIR, rel);
-      if (!file.startsWith(WIDGET_DIR + path.sep)) throw new Error('Datei liegt nicht im Widgets-Ordner');
+      if (!file.startsWith(WIDGET_DIR + path.sep)) throw new Error(tr('notInWidgets'));
       return fs.promises.readFile(file);
     });
     ipcMain.handle('discover', () => discover());
@@ -439,7 +453,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('fetchText', async (_e, url: string) => {
       const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      // Zeichensatz aus dem Header, sonst aus der XML-Deklaration (viele RSS-Feeds sind ISO-8859-1)
+      // Charset from the header, otherwise from the XML declaration (many RSS feeds are ISO-8859-1)
       const bytes = Buffer.from(await res.arrayBuffer());
       const head = bytes.subarray(0, 200).toString('latin1');
       const charset = /charset=["']?([\w-]+)/i.exec(res.headers.get('content-type') ?? '')?.[1]
@@ -455,14 +469,14 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('temps', () => readTemps());
     ipcMain.handle('openWidgets', () => shell.openPath(WIDGET_DIR));
 
-    // Widgets beim Speichern neu laden
+    // Reload widgets on save
     let debounce: NodeJS.Timeout | undefined;
     let lastWidgets = JSON.stringify(readWidgets());
     fs.mkdirSync(WIDGET_DIR, { recursive: true });
     fs.watch(WIDGET_DIR, () => {
       clearTimeout(debounce);
       debounce = setTimeout(() => {
-        // fs.watch meldet unter Windows auch ohne echte Änderung – nur bei geändertem Inhalt neu laden
+        // On Windows fs.watch fires even without a real change – only reload when the content changed
         const list = readWidgets();
         const key = JSON.stringify(list);
         if (key === lastWidgets) return;
@@ -474,7 +488,7 @@ if (!app.requestSingleInstanceLock()) {
     loadFonts();
     startMediaServer();
     claude.listen(config.claudePort);
-    // Verknüpfung bei jedem Start neu schreiben: so stimmt sie auch, nachdem der Projektordner umgezogen ist
+    // Rewrite the shortcut on every start so it stays correct even after the project folder has moved
     if (process.argv.includes('--autostart-an') || autostartEnabled()) setAutostart(true);
     createWindow();
     createTray();

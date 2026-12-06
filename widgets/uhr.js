@@ -1,4 +1,4 @@
-// Uhr mit wählbarem Theme: "Simple" (schlicht, Farbe einstellbar) und "Cyberpunk" (Neon auf dunklem Raster).
+// Clock with selectable theme: "Simple" (plain, configurable color) and "Cyberpunk" (neon on a dark grid).
 const CYAN = '#00f0ff';
 const PINK = '#ff2a6d';
 const YELLOW = '#fcee0a';
@@ -10,7 +10,7 @@ function glow(g, color, blur) {
   g.shadowBlur = blur;
 }
 
-/** ISO-Kalenderwoche */
+/** ISO calendar week */
 function week(d) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
@@ -28,7 +28,7 @@ function simple(g, ctx) {
 
   g.fillStyle = '#9a9ca5';
   g.font = `15px "${ctx.font}"`;
-  g.fillText(d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }), 64, 92);
+  g.fillText(d.toLocaleDateString(ctx.locale, { weekday: 'short', day: '2-digit', month: '2-digit' }), 64, 92);
 
   if (ctx.options.sekunden) {
     g.fillStyle = ctx.options.farbe;
@@ -42,7 +42,7 @@ function cyberpunk(g, ctx) {
   g.textBaseline = 'top';
   g.textAlign = 'left';
 
-  // Hintergrund: dunkler Verlauf mit Raster
+  // Background: dark gradient with grid
   const bg = g.createLinearGradient(0, 0, 128, 128);
   bg.addColorStop(0, '#0a0514');
   bg.addColorStop(1, '#03101a');
@@ -52,7 +52,7 @@ function cyberpunk(g, ctx) {
   for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 1, 128);
   for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 1);
 
-  // Rahmen mit abgeschrägten Ecken
+  // Frame with beveled corners
   g.strokeStyle = CYAN;
   g.lineWidth = 1;
   glow(g, CYAN, 6);
@@ -62,20 +62,20 @@ function cyberpunk(g, ctx) {
   g.stroke();
   glow(g, 'transparent', 0);
 
-  // Kopfzeile: gelbes Etikett mit dem Wochentag, rechts die Kalenderwoche
+  // Header: yellow label with the weekday, calendar week on the right
   g.fillStyle = YELLOW;
   g.beginPath();
   g.moveTo(6, 6); g.lineTo(74, 6); g.lineTo(82, 14); g.lineTo(82, 19); g.lineTo(6, 19); g.closePath();
   g.fill();
   g.fillStyle = '#000';
   g.font = `bold 10px "${f}"`;
-  g.fillText(`> ${d.toLocaleDateString('de-DE', { weekday: 'long' })}`.toUpperCase(), 9, 7);
+  g.fillText(`> ${d.toLocaleDateString(ctx.locale, { weekday: 'long' })}`.toUpperCase(), 9, 7);
   g.fillStyle = DIM;
   g.font = `bold 9px "${f}"`;
   g.textAlign = 'right';
-  g.fillText(`KW ${week(d)}`, 121, 8);
+  g.fillText(`${ctx.t({ en: 'WK', de: 'KW' })} ${week(d)}`, 121, 8);
 
-  // Uhrzeit: Ziffern in Cyan, Doppelpunkt in Pink
+  // Time: digits in cyan, colon in pink
   const hh = pad(d.getHours());
   const mm = pad(d.getMinutes());
   let px = 42;
@@ -96,14 +96,14 @@ function cyberpunk(g, ctx) {
   g.fillText(':', x + wh, 48);
   glow(g, 'transparent', 0);
 
-  // Datum
+  // Date
   g.textBaseline = 'top';
   g.textAlign = 'center';
   g.fillStyle = PINK;
   g.font = `11px "${f}"`;
-  g.fillText(`// ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`, 64, 76);
+  g.fillText(`// ${d.toLocaleDateString(ctx.locale, { day: '2-digit', month: '2-digit', year: 'numeric' })}`, 64, 76);
 
-  // Fußzeile: Balken aus Segmenten – Sekunden (je 3 s) oder sonst der Fortschritt der Stunde (je 5 min)
+  // Footer: segmented bar – seconds (3 s each) or otherwise the progress of the hour (5 min each)
   const seconds = Boolean(ctx.options.sekunden);
   const n = seconds ? 20 : 12;
   const lit = seconds ? Math.floor(d.getSeconds() / 3) + 1 : Math.floor(d.getMinutes() / 5) + 1;
@@ -123,11 +123,12 @@ function cyberpunk(g, ctx) {
 }
 
 export default {
-  name: 'Uhr',
-  interval: 1000,  // jede Sekunde prüfen, ob die Anzeige noch stimmt; gesendet wird nur bei geändertem Bild
+  name: { en: 'Clock', de: 'Uhr' },
+  interval: 1000,  // check every second whether the display is still correct; only sent when the image changed
   sendGap: 1000,
   options: { theme: 'Simple', farbe: '#30c0ff', sekunden: false },
   choices: { theme: ['Simple', 'Cyberpunk'] },
+  labels: { theme: 'Theme', farbe: { en: 'Color', de: 'Farbe' }, sekunden: { en: 'Seconds', de: 'Sekunden' } },
 
   draw(g, ctx) {
     if (ctx.options.theme === 'Cyberpunk') cyberpunk(g, ctx);

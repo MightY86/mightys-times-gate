@@ -1,9 +1,10 @@
-// Einfachstes Beispiel: fester Text mit einstellbarer Farbe und Größe.
+// Simplest example: fixed text with configurable color and size.
 export default {
   name: 'Text',
-  interval: 1000,  // gesendet wird nur, wenn sich Text oder Optionen ändern
+  interval: 1000,  // only sent when the text or options change
   sendGap: 1000,
-  options: { text: 'Hallo Times Gate', farbe: '#ffd24a', groesse: 22 },
+  options: { text: 'Hello Times Gate', farbe: '#ffd24a', groesse: 22 },
+  labels: { text: 'Text', farbe: { en: 'Color', de: 'Farbe' }, groesse: { en: 'Size', de: 'Größe' } },
 
   draw(g, ctx) {
     const size = Number(ctx.options.groesse) || 22;

@@ -1,5 +1,5 @@
-// Auslastung und Temperaturen als vier senkrechte Balken: RAM | CPU | CPU °C | GPU °C.
-// CPU-Temperatur ohne LibreHardwareMonitor nur als ACPI-Näherung, dann steht "CPU*" darunter.
+// Load and temperatures as four vertical bars: RAM | CPU | CPU °C | GPU °C.
+// Without LibreHardwareMonitor the CPU temperature is only an ACPI approximation; "CPU*" is shown below it then.
 const CYAN = '#00f0ff';
 const PINK = '#ff2a6d';
 const YELLOW = '#fcee0a';
@@ -12,7 +12,7 @@ function glow(g, color, blur) {
   g.shadowBlur = blur;
 }
 
-/** Die vier Spalten: Anteil 0..1 für den Balken, Text darüber, Farbe je Segment. */
+/** The four columns: fraction 0..1 for the bar, text above it, color per segment. */
 function columns(ctx, t) {
   const warm = Number(ctx.options.warm) || 70;
   const hot = Number(ctx.options.heiss) || 85;
@@ -23,7 +23,7 @@ function columns(ctx, t) {
   const temp = (label, deg, base) => ({
     label,
     text: deg == null ? '–' : `${Math.round(deg)}°`,
-    value: deg == null ? null : (deg - 20) / 80, // Balken reicht von 20 bis 100 °C
+    value: deg == null ? null : (deg - 20) / 80, // bar spans 20 to 100 °C
     color: (p) => heat(20 + p * 80) ?? base,
     now: deg == null ? DIM : heat(deg) ?? base,
   });
@@ -37,8 +37,8 @@ function columns(ctx, t) {
 
 function bars(g, ctx, cols, neon) {
   const f = ctx.font;
-  const n = 12;          // Segmente je Balken
-  const top = 40;        // Oberkante des Balkens
+  const n = 12;          // segments per bar
+  const top = 40;        // top edge of the bar
   const colW = 28;
   cols.forEach((c, i) => {
     const cx = 8 + i * colW + colW / 2;
@@ -70,7 +70,7 @@ function cyberpunk(g, ctx, t) {
   g.textBaseline = 'top';
   g.textAlign = 'left';
 
-  // Hintergrund: dunkler Verlauf mit Raster
+  // Background: dark gradient with grid
   const bg = g.createLinearGradient(0, 0, 128, 128);
   bg.addColorStop(0, '#0a0514');
   bg.addColorStop(1, '#03101a');
@@ -80,7 +80,7 @@ function cyberpunk(g, ctx, t) {
   for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 1, 128);
   for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 1);
 
-  // Rahmen mit abgeschrägten Ecken
+  // Frame with beveled corners
   g.strokeStyle = CYAN;
   g.lineWidth = 1;
   glow(g, CYAN, 6);
@@ -90,7 +90,7 @@ function cyberpunk(g, ctx, t) {
   g.stroke();
   glow(g, 'transparent', 0);
 
-  // Kopfzeile: gelbes Etikett, rechts die Lampe (pink, sobald eine Spalte pink ist, sonst gelb/grün)
+  // Header: yellow label, lamp on the right (pink as soon as any column is pink, otherwise yellow/green)
   const cols = columns(ctx, t);
   g.fillStyle = YELLOW;
   g.beginPath();
@@ -113,11 +113,12 @@ function cyberpunk(g, ctx, t) {
 }
 
 export default {
-  name: 'System + Temperatur',
+  name: { en: 'System + Temperature', de: 'System + Temperatur' },
   interval: 3000,
   sendGap: 5000,
   options: { theme: 'Cyberpunk', warm: 70, heiss: 85 },
   choices: { theme: ['Simple', 'Cyberpunk'] },
+  labels: { theme: 'Theme', warm: { en: 'Warm from (°C)', de: 'Warm ab (°C)' }, heiss: { en: 'Hot from (°C)', de: 'Heiß ab (°C)' } },
 
   async draw(g, ctx) {
     const t = await ctx.temps();

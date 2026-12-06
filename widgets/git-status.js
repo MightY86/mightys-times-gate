@@ -1,18 +1,29 @@
-// Git-Repo im Cyberpunk-Stil: Name, letzter Commit, Commit-Zeit, ausgehende und eingehende Commits.
+// Git repo in cyberpunk style: name, last commit, commit time, outgoing and incoming commits.
 const CYAN = '#00f0ff';
 const PINK = '#ff2a6d';
 const YELLOW = '#fcee0a';
 const DIM = '#5a6b7a';
 
-function ago(ms) {
+const TEXT = {
+  en: {
+    now: 'just now', ago: (n, unit) => `${n} ${unit} ago`,
+    noRepo: 'NO REPO', pick: 'Choose a folder', noGit: 'NOT A GIT REPO', local: 'local', noCommit: '(no commit)',
+  },
+  de: {
+    now: 'gerade eben', ago: (n, unit) => `vor ${n} ${unit}`,
+    noRepo: 'KEIN REPO', pick: 'Ordner wählen', noGit: 'KEIN GIT-REPO', local: 'lokal', noCommit: '(kein Commit)',
+  },
+};
+
+function ago(ms, t) {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return 'gerade eben';
-  if (s < 3600) return `vor ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `vor ${Math.floor(s / 3600)} h`;
-  return `vor ${Math.floor(s / 86400)} d`;
+  if (s < 60) return t.now;
+  if (s < 3600) return t.ago(Math.floor(s / 60), 'min');
+  if (s < 86400) return t.ago(Math.floor(s / 3600), 'h');
+  return t.ago(Math.floor(s / 86400), 'd');
 }
 
-/** Text so weit verkleinern bzw. kürzen, dass er in maxWidth passt. */
+/** Shrink or truncate text until it fits into maxWidth. */
 function fit(g, text, maxWidth, size, min, style, font) {
   let px = size;
   g.font = `${style} ${px}px "${font}"`;
@@ -28,9 +39,9 @@ function glow(g, color, blur) {
 }
 
 export default {
-  name: 'Git-Repo',
-  // Solange der letzte Commit jünger als eine Stunde ist, ändert sich "vor n min" jede Minute;
-  // danach reicht der Takt, in dem die Gegenseite abgeholt wird.
+  name: 'Git Repo',
+  // While the last commit is less than an hour old, "n min ago" changes every minute;
+  // after that, the interval at which the remote is fetched is enough.
   interval(ctx) {
     const r = ctx.state.last;
     const young = !r || ctx.now.getTime() - r.time < 3600000;
@@ -39,13 +50,15 @@ export default {
   sendGap: 5000,
   options: { ordner: '', fetchMinuten: 5 },
   pick: { ordner: 'folder' },
+  labels: { fetchMinuten: { en: 'Fetch every (min)', de: 'Abholen alle (min)' } },
 
   async draw(g, ctx) {
     const f = ctx.font;
+    const t = TEXT[ctx.lang] ?? TEXT.en;
     g.textBaseline = 'top';
     g.textAlign = 'left';
 
-    // Hintergrund: dunkler Verlauf mit Raster
+    // Background: dark gradient with grid
     const bg = g.createLinearGradient(0, 0, 128, 128);
     bg.addColorStop(0, '#0a0514');
     bg.addColorStop(1, '#03101a');
@@ -55,7 +68,7 @@ export default {
     for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 1, 128);
     for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 1);
 
-    // Rahmen mit abgeschrägten Ecken
+    // Frame with beveled corners
     g.strokeStyle = CYAN;
     g.lineWidth = 1;
     glow(g, CYAN, 6);
@@ -68,10 +81,10 @@ export default {
     if (!ctx.options.ordner) {
       g.fillStyle = YELLOW;
       g.font = `bold 13px "${f}"`;
-      g.fillText('KEIN REPO', 10, 50);
+      g.fillText(t.noRepo, 10, 50);
       g.fillStyle = DIM;
       g.font = `10px "${f}"`;
-      g.fillText('Ordner wählen', 10, 68);
+      g.fillText(t.pick, 10, 68);
       return;
     }
 
@@ -84,40 +97,40 @@ export default {
       if (!r) {
         g.fillStyle = PINK;
         g.font = `bold 13px "${f}"`;
-        g.fillText('KEIN GIT-REPO', 10, 50);
+        g.fillText(t.noGit, 10, 50);
         return;
       }
     }
 
-    // Kopfzeile: gelbes Etikett mit dem Branch
+    // Header: yellow label with the branch
     g.fillStyle = YELLOW;
     g.beginPath();
     g.moveTo(6, 6); g.lineTo(82, 6); g.lineTo(90, 14); g.lineTo(90, 19); g.lineTo(6, 19); g.closePath();
     g.fill();
     g.fillStyle = '#000';
     g.fillText(fit(g, `> ${r.branch || '?'}`.toUpperCase(), 76, 10, 8, 'bold', f), 9, 7);
-    // Zustandslampe: grün = alles synchron und sauber
+    // State lamp: green = everything in sync and clean
     const clean = !r.ahead && !r.behind && !r.dirty;
     g.fillStyle = clean ? '#39ff14' : PINK;
     glow(g, g.fillStyle, 6);
     g.fillRect(112, 8, 8, 8);
     glow(g, 'transparent', 0);
 
-    // Repo-Name
+    // Repo name
     g.fillStyle = CYAN;
     glow(g, CYAN, 8);
     g.fillText(fit(g, r.name, 114, 19, 11, 'bold', f), 7, 23);
     glow(g, 'transparent', 0);
     g.fillStyle = PINK;
     g.font = `9px "${f}"`;
-    g.fillText(fit(g, r.owner ? `// ${r.owner}` : '// lokal', 114, 9, 8, '', f), 7, 44);
+    g.fillText(fit(g, `// ${r.owner || t.local}`, 114, 9, 8, '', f), 7, 44);
 
-    // Letzter Commit
+    // Last commit
     g.fillStyle = PINK;
     g.fillRect(7, 57, 2, 34);
     g.fillStyle = '#e8f6ff';
     g.font = `10px "${f}"`;
-    const all = ctx.wrap(r.subject || '(kein Commit)', 108);
+    const all = ctx.wrap(r.subject || t.noCommit, 108);
     const lines = all.slice(0, 2);
     if (all.length > 2) lines[1] = fit(g, lines[1] + ' ' + all[2], 108, 10, 10, '', f);
     lines.forEach((line, i) => g.fillText(line, 13, 56 + i * 12));
@@ -127,9 +140,9 @@ export default {
     const hw = g.measureText(r.hash).width;
     g.fillStyle = DIM;
     g.font = `9px "${f}"`;
-    g.fillText(fit(g, r.time ? ago(ctx.now.getTime() - r.time) : '', 100 - hw, 9, 8, '', f), 18 + hw, 81);
+    g.fillText(fit(g, r.time ? ago(ctx.now.getTime() - r.time, t) : '', 100 - hw, 9, 8, '', f), 18 + hw, 81);
 
-    // Fußzeile: ausgehend / eingehend / geändert
+    // Footer: outgoing / incoming / modified
     const cell = (x, w, sign, value, color) => {
       const on = value > 0;
       g.strokeStyle = on ? color : '#24303c';

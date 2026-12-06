@@ -1,38 +1,39 @@
-// Claude-NPC: ein Charakter zeigt als Endlosschleife, was Claude gerade tut.
-// Die Schleifen liegen als GIF-Dateien in widgets/claude-npc/ (640x360, die Mitte wird auf 128x128 zugeschnitten).
+// Claude NPC: a character shows what Claude is doing right now as an endless loop.
+// The loops are GIF files in widgets/claude-npc/ (640x360, the center is cropped to 128x128).
 
 const CODE = /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/;
 const RESEARCH = /^(Read|Grep|Glob|WebSearch|WebFetch|Agent|Task|ToolSearch|Skill)$|browser|read|search|find|navigate|get_page|screenshot|list/i;
 
 export default {
-  name: 'Claude-NPC',
-  interval: 500,   // so oft wird der Zustand geprüft
-  sendGap: 4000,   // frühestens so lange nach dem letzten Senden kommt die nächste Schleife
+  name: 'Claude NPC',
+  interval: 500,   // how often the state is checked
+  sendGap: 4000,   // the next loop is sent no sooner than this after the last send
   options: { schlafNach: 120 },
+  labels: { schlafNach: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
 
   gifs: {
-    denkt: 'claude-npc/denkt.gif',       // arbeitet, ohne Werkzeug
-    liest: 'claude-npc/liest.gif',       // liest, sucht, recherchiert
-    codet: 'claude-npc/codet.gif',       // ändert Dateien, führt Befehle aus
-    wartet: 'claude-npc/wartet.gif',     // braucht eine Antwort oder Freigabe
-    fertig: 'claude-npc/fertig.gif',     // Auftrag erledigt
-    schlaeft: 'claude-npc/schlaeft.gif', // länger nichts passiert
+    thinking: 'claude-npc/thinking.gif', // working, without a tool
+    reading: 'claude-npc/reading.gif',   // reading, searching, researching
+    coding: 'claude-npc/coding.gif',     // editing files, running commands
+    waiting: 'claude-npc/waiting.gif',   // needs an answer or approval
+    done: 'claude-npc/done.gif',         // task done
+    sleeping: 'claude-npc/sleeping.gif', // nothing has happened for a while
   },
 
   state(ctx) {
     const c = ctx.claude;
-    if (!c.updatedAt) return 'schlaeft';
+    if (!c.updatedAt) return 'sleeping';
     const idle = (ctx.now.getTime() - c.updatedAt) / 1000;
     const sleepAfter = Number(ctx.options.schlafNach) || 120;
     if (c.state === 'working') {
-      // eine "arbeitende" Sitzung, von der lange nichts mehr kam, ist vermutlich weg
-      if (idle > Math.max(sleepAfter, 600)) return 'schlaeft';
-      if (CODE.test(c.tool)) return 'codet';
-      if (c.tool && RESEARCH.test(c.tool)) return 'liest';
-      return 'denkt';
+      // a "working" session that hasn't reported anything for a long time is probably gone
+      if (idle > Math.max(sleepAfter, 600)) return 'sleeping';
+      if (CODE.test(c.tool)) return 'coding';
+      if (c.tool && RESEARCH.test(c.tool)) return 'reading';
+      return 'thinking';
     }
-    if (idle > sleepAfter) return 'schlaeft';
-    if (c.state === 'waiting') return 'wartet';
-    return 'fertig';
+    if (idle > sleepAfter) return 'sleeping';
+    if (c.state === 'waiting') return 'waiting';
+    return 'done';
   },
 };

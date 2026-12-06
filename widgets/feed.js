@@ -1,6 +1,6 @@
-// Feedreader: die neuesten 9 Überschriften eines Atom- oder RSS-Feeds (RSS 0.91/0.92/1.0/2.0, Atom 1.0),
-// je drei pro Seite. Der Seitenwechsel steckt als Animation im GIF – das Gerät blättert selbst, gesendet
-// wird nur, wenn sich die Überschriften ändern.
+// Feed reader: the latest 9 headlines of an Atom or RSS feed (RSS 0.91/0.92/1.0/2.0, Atom 1.0),
+// three per page. The page flip is baked into the GIF as an animation – the device pages by itself;
+// a new image is only sent when the headlines change.
 const CYAN = '#00f0ff';
 const PINK = '#ff2a6d';
 const YELLOW = '#fcee0a';
@@ -8,17 +8,35 @@ const DIM = '#5a6b7a';
 
 const PER_PAGE = 3;
 const PAGES = 3;
-// Die Times Gate spielt alle Bilder eines GIFs im selben Takt ab (eigene Dauern je Bild ignoriert sie),
-// die Standzeit entsteht deshalb über die Anzahl gleicher Bilder.
-const DELAY = 100;      // ms je Bild
-const T = 5;            // Bilder je Übergang → 0,5 s
-const HOLD = 95;        // Standbilder je Seite → mit Übergang 10 s pro Seite
+// The Times Gate plays all frames of a GIF at the same rate (it ignores per-frame durations),
+// so the hold time is created by repeating identical frames.
+const DELAY = 100;      // ms per frame
+const T = 5;            // frames per transition → 0.5 s
+const HOLD = 95;        // still frames per page → 10 s per page including the transition
 const STEP = T + HOLD;
 
-// ---------- Feed lesen ----------
+// ---------- Texts ----------
+
+const TEXT = {
+  en: {
+    empty: ['Enter a feed address', 'under "url"'], loading: ['Loading feed …'], none: ['No entries'],
+    xml: 'not a valid feed (XML error)', opml: 'OPML is only a list of feeds – please use the Atom or RSS address',
+    noItems: 'no entries (item/entry) found',
+  },
+  de: {
+    empty: ['Feed-Adresse unter', '„url“ eintragen'], loading: ['Lade Feed …'], none: ['Keine Einträge'],
+    xml: 'kein gültiger Feed (XML-Fehler)', opml: 'OPML ist nur eine Feed-Liste – bitte die ATOM- oder RSS-Adresse angeben',
+    noItems: 'keine Einträge (item/entry) gefunden',
+  },
+};
+
+/** Parse errors carry a text key, so the message follows the language chosen in the app. */
+class FeedError extends Error {}
+
+// ---------- Reading the feed ----------
 
 function clean(text) {
-  // Manche Feeds packen HTML (oder Entities) in den Titel
+  // Some feeds put HTML (or entities) into the title
   const doc = new DOMParser().parseFromString(String(text ?? ''), 'text/html');
   return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
@@ -30,9 +48,9 @@ function child(el, ...names) {
 
 function parseFeed(xml) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) throw new Error('kein gültiger Feed (XML-Fehler)');
+  if (doc.getElementsByTagName('parsererror').length) throw new FeedError('xml');
   const root = doc.documentElement;
-  if (root.localName === 'opml') throw new Error('OPML ist nur eine Feed-Liste – bitte die ATOM- oder RSS-Adresse angeben');
+  if (root.localName === 'opml') throw new FeedError('opml');
   const head = root.localName === 'feed' ? root : doc.getElementsByTagNameNS('*', 'channel')[0];
   const title = head ? clean(child(head, 'title')?.textContent) : '';
   const nodes = [...doc.getElementsByTagNameNS('*', 'item'), ...doc.getElementsByTagNameNS('*', 'entry')];
@@ -43,20 +61,20 @@ function parseFeed(xml) {
       return { title: clean(child(el, 'title')?.textContent), time: Number.isNaN(t) ? null : t, i };
     })
     .filter((x) => x.title);
-  if (!items.length && !nodes.length) throw new Error('keine Einträge (item/entry) gefunden');
-  // Neueste zuerst – nach Datum, wenn alle eins haben, sonst in Feed-Reihenfolge
+  if (!items.length && !nodes.length) throw new FeedError('noItems');
+  // Newest first – by date if all items have one, otherwise in feed order
   if (items.every((x) => x.time != null)) items.sort((a, b) => b.time - a.time || a.i - b.i);
   return { title, items: items.slice(0, PER_PAGE * PAGES).map((x) => x.title) };
 }
 
-// ---------- Zeichnen ----------
+// ---------- Drawing ----------
 
 function glow(g, color, blur) {
   g.shadowColor = color;
   g.shadowBlur = blur;
 }
 
-/** Bricht Text auf maxWidth um, höchstens maxLines Zeilen, sonst mit "…" gekürzt. */
+/** Wraps text to maxWidth, at most maxLines lines, otherwise truncated with "…". */
 function wrap(g, text, maxWidth, maxLines) {
   const lines = [];
   let line = '';
@@ -83,10 +101,10 @@ function wrap(g, text, maxWidth, maxLines) {
   return lines;
 }
 
-const AREA_Y = 23;   // Inhaltsbereich (animiert) von y=23 bis y=121
+const AREA_Y = 23;   // content area (animated) from y=23 to y=121
 const AREA_H = 98;
 
-/** Eine Seite (drei Überschriften) auf eine eigene Fläche zeichnen. */
+/** Draw one page (three headlines) onto its own canvas. */
 function renderPage(titles, page, f, neon) {
   const c = new OffscreenCanvas(128, AREA_H);
   const g = c.getContext('2d');
@@ -102,7 +120,7 @@ function renderPage(titles, page, f, neon) {
       g.fillStyle = neon ? 'rgba(0,240,255,0.25)' : '#33353d';
       for (let x = 8; x < 120; x += 4) g.fillRect(x, y, 2, 1);
     }
-    // Nummer als senkrechtes Etikett
+    // Number as a vertical label
     g.fillStyle = neon ? PINK : '#9a9ca5';
     g.fillRect(5, y + 3, 2, block - 6);
     g.font = `bold 10px "${f}"`;
@@ -139,7 +157,7 @@ function background(g, ctx, label, page, pages, neon) {
     g.fillRect(0, 0, 128, 128);
   }
 
-  // Kopfzeile: Etikett mit Feedname, rechts die Seitenanzeige
+  // Header: label with the feed name, page indicator on the right
   g.font = `bold 10px "${f}"`;
   let text = `> ${label.toUpperCase()}`;
   while (text.length > 3 && g.measureText(text).width > 76) text = text.slice(0, -1);
@@ -179,23 +197,24 @@ function message(g, ctx, label, lines, color, neon) {
   if (neon) scanlines(g);
 }
 
-// Seiten werden je Zustand nur einmal gerendert und für alle Bilder wiederverwendet
+// Pages are rendered only once per state and reused for all frames
 let pageCache = { key: '', pages: [] };
 
 export default {
-  name: 'Feedreader',
+  name: { en: 'Feed Reader', de: 'Feedreader' },
   interval: 1000,
   sendGap: 5000,
   frames: PAGES * STEP,
   delay: DELAY,
   options: { url: '', titel: '', minuten: 10, theme: 'Cyberpunk' },
   choices: { theme: ['Simple', 'Cyberpunk'] },
+  labels: { url: 'URL', titel: { en: 'Title', de: 'Titel' }, minuten: { en: 'Refresh (min)', de: 'Abruf alle (min)' }, theme: 'Theme' },
 
-  /** Holt den Feed im Hintergrund; der Zustand sind die aktuellen Überschriften – nur bei neuen wird gesendet. */
+  /** Fetches the feed in the background; the state is the current headlines – only new ones trigger a send. */
   state(ctx) {
     const s = ctx.state;
     const url = String(ctx.options.url ?? '').trim();
-    if (!url) return 'leer';
+    if (!url) return 'empty';
     if (s.url !== url) Object.assign(s, { url, feed: null, error: null, at: 0, loading: false });
     const every = Math.max(1, Number(ctx.options.minuten) || 10) * 60000;
     if (!s.loading && Date.now() - s.at >= (s.error && !s.feed ? 60000 : every)) {
@@ -207,24 +226,31 @@ export default {
           s.feed = parseFeed(xml);
           s.error = null;
         })
-        .catch((e) => { if (s.url === url) s.error = String(e.message ?? e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); })
+        .catch((e) => {
+          if (s.url !== url) return;
+          s.error = e instanceof FeedError ? `@${e.message}` : String(e.message ?? e).replace(/^Error invoking remote method '\w+': (Error: )?/, '');
+        })
         .finally(() => { if (s.url === url) s.loading = false; });
     }
     if (s.feed) return JSON.stringify(s.feed);
-    if (s.error) return `fehler:${s.error}`;
-    return 'laden';
+    if (s.error) return `error:${s.error}`;
+    return 'loading';
   },
 
   drawFrame(g, ctx, state, k) {
     const neon = ctx.options.theme !== 'Simple';
+    const txt = TEXT[ctx.lang] ?? TEXT.en;
     const label = String(ctx.options.titel || '') || 'FEED';
-    if (state === 'leer') return message(g, ctx, label, ['Feed-Adresse unter', '„url“ eintragen'], DIM, neon);
-    if (state === 'laden') return message(g, ctx, label, ['Lade Feed …'], CYAN, neon);
-    if (state.startsWith('fehler:')) return message(g, ctx, label, [state.slice(7)], PINK, neon);
+    if (state === 'empty') return message(g, ctx, label, txt.empty, DIM, neon);
+    if (state === 'loading') return message(g, ctx, label, txt.loading, CYAN, neon);
+    if (state.startsWith('error:')) {
+      const err = state.slice(6);
+      return message(g, ctx, label, [err.startsWith('@') ? txt[err.slice(1)] ?? err : err], PINK, neon);
+    }
 
     const feed = JSON.parse(state);
     const name = String(ctx.options.titel || '') || feed.title || 'FEED';
-    if (!feed.items.length) return message(g, ctx, name, ['Keine Einträge'], DIM, neon);
+    if (!feed.items.length) return message(g, ctx, name, txt.none, DIM, neon);
     const pages = Math.ceil(feed.items.length / PER_PAGE);
     const key = `${state}|${ctx.font}|${neon}`;
     if (pageCache.key !== key) {
@@ -242,7 +268,7 @@ export default {
     g.rect(3, AREA_Y, 122, AREA_H);
     g.clip();
     if (pages > 1 && t < T) {
-      // Übergang: alte Seite gleitet nach links, neue von rechts herein, in Streifen leicht versetzt (Glitch)
+      // Transition: old page slides out to the left, new one in from the right, in slightly offset strips (glitch)
       const p = (t + 1) / (T + 1);
       const e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
       const amp = Math.sin(Math.PI * p) * (neon ? 6 : 0);
@@ -255,7 +281,7 @@ export default {
         g.drawImage(pageCache.pages[page], 0, y, 128, h, xo + 128, AREA_Y + y, 128, h);
       }
       if (neon) {
-        // leuchtende Nahtlinie
+        // glowing seam line
         const seam = Math.round(128 - e * 128);
         g.fillStyle = CYAN;
         glow(g, CYAN, 8);

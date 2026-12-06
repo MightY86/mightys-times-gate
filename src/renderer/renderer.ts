@@ -1,56 +1,67 @@
-// Oberfläche + Widget-Laufzeit. Jedes Widget zeichnet auf ein 128x128-Canvas;
-// geänderte Bilder gehen über den Hauptprozess an das Gerät.
+// UI + widget runtime. Each widget draws onto a 128x128 canvas;
+// changed images are sent to the device via the main process.
 
 type OptionValue = string | number | boolean;
+type Lang = 'en' | 'de';
+/** Text in several languages, e.g. { en: 'Clock', de: 'Uhr' }. */
+type Localized = string | Partial<Record<Lang, string>>;
 
 interface WidgetModule {
-  name?: string;
-  /** Millisekunden zwischen zwei draw()-Aufrufen (Standard 1000). */
+  name?: Localized;
+  /** Display names for options: { minuten: { en: 'Minutes', de: 'Minuten' } }. Defaults to the option key. */
+  labels?: Record<string, Localized>;
+  /** Milliseconds between two draw() calls (default 1000). */
   interval?: number | ((ctx: WidgetContext) => number);
-  /** Mindestabstand in ms zwischen zwei Bildern an das Gerät (Standard 3000). Gesendet wird ohnehin nur bei geändertem Bild. */
+  /** Minimum gap in ms between two images sent to the device (default 3000). Images are only sent when they changed anyway. */
   sendGap?: number;
-  /** Einstellbare Werte mit ihren Standardwerten. */
+  /** Configurable values with their defaults. */
   options?: Record<string, OptionValue>;
-  /** Optionen, die per Dialog gewählt werden statt getippt: { ordner: 'folder' }. */
+  /** Options chosen via a dialog instead of typed: { ordner: 'folder' }. */
   pick?: Record<string, 'folder'>;
-  /** Optionen mit fester Auswahl (Dropdown): { theme: ['Simple', 'Cyberpunk'] }. */
+  /** Options with a fixed set of choices (dropdown): { theme: ['Simple', 'Cyberpunk'] }. */
   choices?: Record<string, string[]>;
-  /** Standbild-Widget: wird alle `interval` ms gezeichnet, gesendet wird nur bei geändertem Bild. */
+  /** Still-image widget: drawn every `interval` ms, sent only when the image changed. */
   draw?(g: CanvasRenderingContext2D, ctx: WidgetContext): void | Promise<void>;
   /**
-   * Animiertes Widget (statt draw): state() nennt den aktuellen Zustand, drawFrame() zeichnet Bild k von n
-   * der Endlosschleife für diesen Zustand. Bei jedem Zustandswechsel geht die passende Schleife ans Gerät.
+   * Animated widget (instead of draw): state() names the current state, drawFrame() draws frame k of n
+   * of the endless loop for that state. On every state change the matching loop is sent to the device.
    */
   state?(ctx: WidgetContext): string;
   drawFrame?(g: CanvasRenderingContext2D, ctx: WidgetContext, state: string, k: number, n: number): void;
-  /** Bilder pro Schleife (Standard 16) und Dauer eines Bildes in ms (Standard 100, in 10-ms-Schritten). */
+  /** Frames per loop (default 16) and duration of one frame in ms (default 100, in 10 ms steps). */
   frames?: number;
   delay?: number;
   /**
-   * Animiertes Widget aus fertigen GIF-Dateien (statt drawFrame): Zustand → Datei, relativ zum Widgets-Ordner.
-   * Jedes Bild wird mittig auf 128x128 zugeschnitten, Bildzahl und Tempo kommen aus der Datei.
+   * Animated widget from ready-made GIF files (instead of drawFrame): state → file, relative to the widgets folder.
+   * Each frame is center-cropped to 128x128; frame count and speed come from the file.
    */
   gifs?: Record<string, string>;
 }
 
 interface WidgetContext {
   now: Date;
+  /** Language chosen in the app ('en' or 'de'). */
+  lang: Lang;
+  /** Matching locale for dates and numbers, e.g. 'en-US' or 'de-DE'. */
+  locale: string;
+  /** Picks the text for the current language: ctx.t({ en: 'Loading', de: 'Lade' }). */
+  t(text: Localized): string;
   size: number;
   screen: number;
-  /** Bleibt zwischen draw()-Aufrufen erhalten. */
+  /** Persists between draw() calls. */
   state: Record<string, any>;
   options: Record<string, OptionValue>;
-  /** Für diesen Screen gewählte Schriftart, z.B. g.font = `bold 20px "${ctx.font}"`. */
+  /** Font chosen for this screen, e.g. g.font = `bold 20px "${ctx.font}"`. */
   font: string;
   claude: any;
   sys: { cpu: number; memUsed: number; memTotal: number };
   fetchText(url: string): Promise<string>;
   fetchJson(url: string): Promise<any>;
-  /** CPU- und GPU-Temperatur in °C: { cpu, cpuSource: 'lhm' | 'acpi', gpu, gpuName, gpuLoad, gpuFan, gpuPower }. */
+  /** CPU and GPU temperature in °C: { cpu, cpuSource: 'lhm' | 'acpi', gpu, gpuName, gpuLoad, gpuFan, gpuPower }. */
   temps(): Promise<any>;
-  /** Stand eines lokalen Git-Repos; fetchMinutes > 0 holt höchstens so oft die Gegenseite ab. */
+  /** Status of a local Git repo; fetchMinutes > 0 fetches from the remote at most that often. */
   git(dir: string, fetchMinutes?: number): Promise<any>;
-  /** Bricht Text auf maxWidth Pixel um (mit der aktuell gesetzten Schrift). */
+  /** Wraps text to maxWidth pixels (using the currently set font). */
   wrap(text: string, maxWidth: number): string[];
 }
 
@@ -58,11 +69,12 @@ interface ScreenConfig {
   widget: string | null;
   font?: string;
   options: Record<string, OptionValue>;
-  /** Was der rechte Nachbar zeigte, bevor ein Zwei-Screen-Video ihn belegt hat. */
+  /** What the right-hand neighbor showed before a two-screen video took it over. */
   ersetzt?: ScreenConfig;
 }
 interface Config {
   deviceIp: string; devicePort: number; brightness: number; live: boolean; claudePort: number;
+  language?: Lang;
   screens: ScreenConfig[];
   light?: LightConfig;
 }
@@ -85,9 +97,9 @@ interface Slot {
   sentHash: number;
   pending: { jpeg: string; hash: number } | null;
   sending: boolean;
-  /** Ausschnitt verschieben/zoomen (nur beim Video-Widget gesetzt). */
+  /** Pan/zoom the crop region (set by the video and image widgets). */
   crop?: (dx: number, dy: number, zoom: number) => void;
-  /** Beide Hälften eines Zwei-Screen-Videos ohne Neurendern erneut senden (nach geändertem Versatz). */
+  /** Resend both halves of a two-screen video without re-rendering (after the offset changed). */
   resendRight?: () => void;
   lastSendAt: number;
   gapTimer: number;
@@ -101,15 +113,15 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let config: Config;
 let claude: any = { state: 'idle', activity: '', step: '', project: '', tool: '', updatedAt: 0, sessions: 0 };
 let sys = { cpu: 0, memUsed: 0, memTotal: 1 };
-/** Eingebautes Widget: spielt eine GIF-Datei ab (kein draw(), das Gerät spielt die Animation selbst). */
+/** Built-in widget: plays a GIF file (no draw(); the device plays the animation itself). */
 const GIF_ID = '@gif';
-// Am Gerät getestet: 600 Bilder / 3,8 MB laufen sauber durch, 1200 Bilder / 7,6 MB springen vorzeitig zurück.
+// Tested on the device: 600 frames / 3.8 MB play through cleanly, 1200 frames / 7.6 MB jump back early.
 const MAX_FRAMES = 600;
-/** Eingebautes Widget: Ausschnitt eines Videos als Schleife, wahlweise über diesen und den nächsten Screen. */
+/** Built-in widget: a cropped section of a video as a loop, optionally spanning this and the next screen. */
 const VIDEO_ID = '@video';
-/** Markiert den Screen, der die rechte Hälfte eines Zwei-Screen-Videos zeigt. */
+/** Marks the screen that shows the right half of a two-screen video. */
 const PART_ID = '@teil';
-/** Eingebautes Widget: ein Standbild aus einer Bilddatei, Ausschnitt wählbar. */
+/** Built-in widget: a still image from an image file, crop region selectable. */
 const IMAGE_ID = '@bild';
 const DEFAULT_FONT = 'Segoe UI';
 let fonts: string[] = [DEFAULT_FONT];
@@ -125,7 +137,7 @@ async function loadModules(list: { id: string; source: string }[]): Promise<void
     try {
       const m = await import(url);
       if (typeof m.default?.draw !== 'function' && typeof m.default?.drawFrame !== 'function' && !m.default?.gifs) {
-        throw new Error('export default { draw(g, ctx) {…} }, drawFrame(g, ctx, state, k, n) oder gifs fehlt');
+        throw new Error(ui('widgetShape'));
       }
       modules.set(w.id, m.default);
     } catch (e: any) {
@@ -134,6 +146,15 @@ async function loadModules(list: { id: string; source: string }[]): Promise<void
       URL.revokeObjectURL(url);
     }
   }
+}
+
+const lang = (): Lang => (config.language === 'de' ? 'de' : 'en');
+const LOCALES: Record<Lang, string> = { en: 'en-US', de: 'de-DE' };
+
+/** Text for the current language (falls back to English, then to any given text). */
+function tr(text: Localized | undefined): string {
+  if (text == null || typeof text === 'string') return text ?? '';
+  return text[lang()] ?? text.en ?? Object.values(text)[0] ?? '';
 }
 
 function persist(): void {
@@ -148,26 +169,26 @@ function setStatus(slot: Slot, text: string, err = false): void {
 function fillSelect(slot: Slot): void {
   const current = config.screens[slot.index].widget;
   slot.select.innerHTML = '';
-  slot.select.add(new Option('— nichts senden —', ''));
-  slot.select.add(new Option('Bild-Datei', IMAGE_ID));
-  slot.select.add(new Option('GIF-Datei', GIF_ID));
-  slot.select.add(new Option('Video-Datei', VIDEO_ID));
-  if (current === PART_ID) slot.select.add(new Option('(rechte Hälfte des Videos)', PART_ID));
-  for (const [id, mod] of modules) slot.select.add(new Option(mod.name ?? id, id));
-  for (const id of moduleErrors.keys()) slot.select.add(new Option(`${id} (Fehler)`, id));
+  slot.select.add(new Option(ui('nothing'), ''));
+  slot.select.add(new Option(ui('imageFile'), IMAGE_ID));
+  slot.select.add(new Option(ui('gifFile'), GIF_ID));
+  slot.select.add(new Option(ui('videoFile'), VIDEO_ID));
+  if (current === PART_ID) slot.select.add(new Option(ui('rightHalf'), PART_ID));
+  for (const [id, mod] of modules) slot.select.add(new Option(tr(mod.name) || id, id));
+  for (const id of moduleErrors.keys()) slot.select.add(new Option(ui('widgetFailed', id), id));
   slot.select.value = current ?? '';
 }
 
-/** Dateiname, der bei Platzmangel mit … gekürzt wird (voller Pfad im Tooltip). */
+/** File name, truncated with … when space is short (full path in the tooltip). */
 function fileName(file: unknown): HTMLElement {
   const span = document.createElement('span');
   span.className = 'name';
-  span.textContent = file ? String(file).split(/[\\/]/).pop()! : 'keine Datei';
+  span.textContent = file ? String(file).split(/[\\/]/).pop()! : ui('noFile');
   span.title = file ? String(file) : '';
   return span;
 }
 
-/** Zeile "Dateiname, darunter der Auswahlknopf". */
+/** Row "file name, with the picker button below". */
 function fileRow(slot: Slot, file: unknown, button: HTMLElement): void {
   const box = document.createElement('div');
   box.className = 'file';
@@ -180,9 +201,9 @@ function buildOptions(slot: Slot): void {
   if (config.screens[slot.index].widget === IMAGE_ID) {
     const o = config.screens[slot.index].options;
     const button = document.createElement('button');
-    button.textContent = 'Bild wählen …';
+    button.textContent = ui('pickImage');
     button.addEventListener('click', async () => {
-      const picked = await api.pickFile('Bild', ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif']);
+      const picked = await api.pickFile(ui('filterImage'), ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif']);
       if (!picked) return;
       config.screens[slot.index].options = { datei: picked };
       persist();
@@ -191,7 +212,7 @@ function buildOptions(slot: Slot): void {
     fileRow(slot, o.datei, button);
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'Ausschnitt: in der Vorschau ziehen, Mausrad zoomt';
+    hint.textContent = ui('cropHint');
     slot.optsEl.append(hint);
     return;
   }
@@ -202,7 +223,7 @@ function buildOptions(slot: Slot): void {
   if (config.screens[slot.index].widget === GIF_ID) {
     const file = String(config.screens[slot.index].options.datei ?? '');
     const button = document.createElement('button');
-    button.textContent = 'GIF wählen …';
+    button.textContent = ui('pickGif');
     button.addEventListener('click', async () => {
       const picked = await api.pickFile('GIF', ['gif']);
       if (!picked) return;
@@ -215,12 +236,12 @@ function buildOptions(slot: Slot): void {
   }
   if (slot.mod) {
     const label = document.createElement('label');
-    label.append('Schriftart');
+    label.append(ui('font'));
     const select = document.createElement('select');
     const current = config.screens[slot.index].font ?? DEFAULT_FONT;
     for (const f of fonts.includes(current) ? fonts : [current, ...fonts]) {
       const opt = new Option(f, f);
-      opt.style.fontFamily = `"${f}"`; // jeder Eintrag in seiner eigenen Schrift
+      opt.style.fontFamily = `"${f}"`; // each entry rendered in its own font
       opt.style.fontSize = '15px';
       select.add(opt);
     }
@@ -239,7 +260,7 @@ function buildOptions(slot: Slot): void {
   for (const [key, def] of Object.entries(defaults)) {
     if (slot.mod?.pick?.[key] === 'folder') {
       const button = document.createElement('button');
-      button.textContent = 'Ordner wählen …';
+      button.textContent = ui('pickFolder');
       button.addEventListener('click', async () => {
         const picked = await api.pickFolder();
         if (!picked) return;
@@ -254,7 +275,7 @@ function buildOptions(slot: Slot): void {
     const list = slot.mod?.choices?.[key];
     if (list) {
       const label = document.createElement('label');
-      label.append(key);
+      label.append(tr(slot.mod?.labels?.[key]) || key);
       const select = document.createElement('select');
       for (const c of list) select.add(new Option(c, c));
       select.value = String(values[key] ?? def);
@@ -267,7 +288,7 @@ function buildOptions(slot: Slot): void {
       continue;
     }
     const label = document.createElement('label');
-    label.append(key);
+    label.append(tr(slot.mod?.labels?.[key]) || key);
     const input = document.createElement('input');
     const value = values[key] ?? def;
     if (typeof def === 'boolean') {
@@ -291,7 +312,7 @@ function wrapText(g: CanvasRenderingContext2D, text: string, maxWidth: number): 
   let line = '';
   for (const word of String(text).split(/\s+/)) {
     let w = word;
-    // überlange Wörter (Pfade usw.) hart trennen
+    // hard-break overlong words (paths etc.)
     while (g.measureText(w).width > maxWidth && w.length > 1) {
       let n = w.length - 1;
       while (n > 1 && g.measureText(w.slice(0, n)).width > maxWidth) n--;
@@ -314,6 +335,9 @@ function wrapText(g: CanvasRenderingContext2D, text: string, maxWidth: number): 
 function makeContext(slot: Slot, g: CanvasRenderingContext2D = slot.g): WidgetContext {
   return {
     now: new Date(),
+    lang: lang(),
+    locale: LOCALES[lang()],
+    t: tr,
     size: SIZE,
     screen: slot.index,
     state: slot.state,
@@ -338,24 +362,24 @@ function hashBytes(bytes: Uint8ClampedArray): number {
 function queueFrame(slot: Slot): void {
   const hash = hashBytes(slot.g.getImageData(0, 0, SIZE, SIZE).data);
   if (hash === slot.sentHash) {
-    slot.pending = null; // wieder beim gesendeten Stand – wartendes Zwischenbild verwerfen
+    slot.pending = null; // back to the sent state – discard the pending intermediate image
     return;
   }
-  // Die Times Gate erwartet JPEG (Base64), keine rohen RGB-Daten wie der Pixoo-64.
+  // The Times Gate expects JPEG (Base64), not raw RGB data like the Pixoo-64.
   const jpeg = slot.canvas.toDataURL("image/jpeg", 0.95).split(",")[1];
   slot.pending = { jpeg, hash };
   pump(slot);
 }
 
-/** Schickt immer nur das neueste Bild; während eines Uploads auflaufende Bilder werden übersprungen. */
+/** Always sends only the newest image; images that pile up during an upload are skipped. */
 async function pump(slot: Slot): Promise<void> {
   if (slot.sending || !slot.pending) return;
   if (!config.live || !config.deviceIp) {
-    setStatus(slot, config.deviceIp ? 'Vorschau (Live senden ist aus)' : 'Vorschau (kein Gerät)');
+    setStatus(slot, config.deviceIp ? ui('previewLiveOff') : ui('previewNoDevice'));
     return;
   }
-  // Mindestabstand des Widgets einhalten: liegt das letzte Senden lange genug zurück, geht das Bild
-  // sofort raus, sonst erst nach Ablauf – dann aber gleich der neueste Stand.
+  // Respect the widget's minimum gap: if the last send was long enough ago, the image goes out
+  // immediately, otherwise only once the gap expires – but then with the newest state.
   const wait = slot.lastSendAt + (slot.mod?.sendGap ?? DEFAULT_SEND_GAP_MS) - Date.now();
   if (wait > 0) {
     clearTimeout(slot.gapTimer);
@@ -370,17 +394,17 @@ async function pump(slot: Slot): Promise<void> {
   slot.sending = false;
   if (res.ok) {
     slot.sentHash = frame.hash;
-    setStatus(slot, `gesendet ${new Date().toLocaleTimeString()} (${res.ms} ms)`);
+    setStatus(slot, ui('sentAt', new Date().toLocaleTimeString(), res.ms));
   } else {
-    setStatus(slot, `Senden fehlgeschlagen: ${res.error}`, true);
+    setStatus(slot, ui('sendFailed', res.error), true);
   }
   if (slot.pending) pump(slot);
 }
 
 async function tick(slot: Slot, gen: number): Promise<void> {
   if (slot.gen !== gen || !slot.mod) return;
-  // In einen Puffer zeichnen und erst das fertige Bild zeigen – sonst flackert die Vorschau,
-  // solange ein Widget in draw() auf Daten wartet.
+  // Draw into a buffer and only show the finished image – otherwise the preview flickers
+  // while a widget waits for data in draw().
   const buffer = document.createElement('canvas');
   buffer.width = buffer.height = SIZE;
   const g = buffer.getContext('2d')!;
@@ -395,7 +419,7 @@ async function tick(slot: Slot, gen: number): Promise<void> {
     queueFrame(slot);
   } catch (e: any) {
     g.restore();
-    setStatus(slot, `Widget-Fehler: ${e.message ?? e}`, true);
+    setStatus(slot, ui('widgetError', e.message ?? e), true);
   }
   if (slot.gen === gen) {
     const iv = slot.mod.interval;
@@ -404,7 +428,7 @@ async function tick(slot: Slot, gen: number): Promise<void> {
   }
 }
 
-/** GIF aus dem Widgets-Ordner lesen und jedes Bild mittig auf 128x128 zuschneiden. */
+/** Read a GIF from the widgets folder and center-crop each frame to 128x128. */
 async function readGifLoop(rel: string): Promise<{ frames: ImageData[]; delays: number[] }> {
   const bytes: Uint8Array = await api.readWidgetFile(rel);
   const decoder = new (window as any).ImageDecoder({ data: bytes, type: 'image/gif' });
@@ -430,7 +454,7 @@ async function readGifLoop(rel: string): Promise<{ frames: ImageData[]; delays: 
   return { frames, delays };
 }
 
-/** Animiertes Widget: Zustand beobachten, je Zustand eine Schleife rendern, abspielen und ans Gerät geben. */
+/** Animated widget: watch the state, render one loop per state, play it and hand it to the device. */
 function startAnimated(slot: Slot, gen: number): void {
   const mod = slot.mod!;
   const n = Math.max(1, Math.min(MAX_FRAMES, Math.round(mod.frames ?? 16)));
@@ -457,12 +481,12 @@ function startAnimated(slot: Slot, gen: number): void {
     try {
       const ctx = makeContext(slot);
       const state = String(mod.state ? mod.state(ctx) : 'standard');
-      // Optionen und Schrift gehören zum Schlüssel: ändert sich etwas, wird neu gerendert und gesendet
-      const key = mod.gifs ? state : `${state}|${JSON.stringify(ctx.options)}|${ctx.font}`;
+      // Options and font are part of the key: if anything changes, it is re-rendered and resent
+      const key = mod.gifs ? state : `${state}|${JSON.stringify(ctx.options)}|${ctx.font}|${ctx.lang}`;
       if (!cache.has(key) && mod.gifs) {
         const file = mod.gifs[state];
-        if (!file) throw new Error(`kein GIF für Zustand „${state}“`);
-        setStatus(slot, `Lese ${file} …`);
+        if (!file) throw new Error(ui('noGifForState', state));
+        setStatus(slot, ui('readingFile', file));
         const loop = await readGifLoop(file);
         if (slot.gen !== gen) return;
         cache.set(key, loop);
@@ -477,7 +501,7 @@ function startAnimated(slot: Slot, gen: number): void {
           frames.push(slot.g.getImageData(0, 0, SIZE, SIZE));
         }
         cache.set(key, { frames, delays: frames.map(() => delay) });
-        // Zustände mit wechselndem Inhalt (z.B. Nachrichten) würden den Speicher sonst endlos füllen
+        // States with changing content (e.g. messages) would otherwise fill memory endlessly
         for (const old of cache.keys()) {
           if (cache.size <= 4) break;
           if (old !== key && old !== shown) cache.delete(old);
@@ -487,13 +511,15 @@ function startAnimated(slot: Slot, gen: number): void {
         shown = key;
         k = 0;
       }
+      // Show the state only if it is a short name (e.g. "thinking"), not content such as a feed's headlines
+      const label = state.length <= 24 && !/[{\n]/.test(state) ? state : '';
       if (shown !== sent && !busy && Date.now() - lastSend >= gap) {
         if (!config.live || !config.deviceIp) {
-          setStatus(slot, `Vorschau: ${state}`);
+          setStatus(slot, label ? ui('previewState', label) : config.deviceIp ? ui('previewLiveOff') : ui('previewNoDevice'));
         } else {
           busy = true;
           const sending = shown;
-          setStatus(slot, `Sende „${state}“ …`);
+          setStatus(slot, label ? ui('sendingState', label) : ui('sendingAnimation'));
           const loop = cache.get(sending)!;
           const res = await api.playAnimation(slot.index, loop.frames.map((d) => new Uint8Array(d.data.buffer)), loop.delays);
           busy = false;
@@ -501,14 +527,16 @@ function startAnimated(slot: Slot, gen: number): void {
           if (slot.gen !== gen) return;
           if (res.ok) {
             sent = sending;
-            setStatus(slot, `„${state}“ gesendet ${new Date().toLocaleTimeString()} (${Math.round(res.bytes / 1024)} kB)`);
+            const time = new Date().toLocaleTimeString();
+            const kb = Math.round(res.bytes / 1024);
+            setStatus(slot, label ? ui('stateSent', label, time, kb) : ui('sentKb', time, kb));
           } else {
-            setStatus(slot, `Senden fehlgeschlagen: ${res.error}`, true);
+            setStatus(slot, ui('sendFailed', res.error), true);
           }
         }
       }
     } catch (e: any) {
-      setStatus(slot, `Widget-Fehler: ${e.message ?? e}`, true);
+      setStatus(slot, ui('widgetError', e.message ?? e), true);
     }
     if (slot.gen === gen) slot.gapTimer = window.setTimeout(check, Math.max(100, typeof mod.interval === 'number' ? mod.interval : 500));
   };
@@ -533,25 +561,25 @@ function startSlot(slot: Slot): void {
   slot.g.fillStyle = '#000';
   slot.g.fillRect(0, 0, SIZE, SIZE);
   if (id === IMAGE_ID) {
-    startImage(slot, slot.gen).catch((e) => setStatus(slot, `Bild-Fehler: ${e.message ?? e}`, true));
+    startImage(slot, slot.gen).catch((e) => setStatus(slot, ui('imageError', e.message ?? e), true));
   } else if (id === VIDEO_ID) {
-    startVideo(slot, slot.gen).catch((e) => setStatus(slot, `Video-Fehler: ${e.message ?? e}`, true));
+    startVideo(slot, slot.gen).catch((e) => setStatus(slot, ui('videoError', e.message ?? e), true));
   } else if (id === PART_ID) {
     const master = config.screens[slot.index - 1];
     if (master?.widget === VIDEO_ID && master.options.breit) {
-      setStatus(slot, `Rechte Hälfte des Videos von Screen ${slot.index}`);
+      setStatus(slot, ui('rightHalfOf', slot.index));
     } else {
       config.screens[slot.index] = { widget: null, font: config.screens[slot.index].font, options: {} };
       persist();
       fillSelect(slot);
-      setStatus(slot, 'Gerät zeigt eigenen Inhalt');
+      setStatus(slot, ui('deviceOwn'));
     }
   } else if (id === GIF_ID) {
-    startGif(slot, slot.gen).catch((e) => setStatus(slot, `GIF-Fehler: ${e.message ?? e}`, true));
+    startGif(slot, slot.gen).catch((e) => setStatus(slot, ui('gifError', e.message ?? e), true));
   } else if (!id) {
-    setStatus(slot, 'Gerät zeigt eigenen Inhalt');
+    setStatus(slot, ui('deviceOwn'));
   } else if (!slot.mod) {
-    setStatus(slot, `Widget „${id}“: ${moduleErrors.get(id) ?? 'nicht gefunden'}`, true);
+    setStatus(slot, ui('widgetMissing', id, moduleErrors.get(id) ?? ui('notFound')), true);
   } else {
     setStatus(slot, '');
     if (slot.mod.drawFrame || slot.mod.gifs) startAnimated(slot, slot.gen);
@@ -559,18 +587,18 @@ function startSlot(slot: Slot): void {
   }
 }
 
-/** Bilddatei laden, Ausschnitt zeichnen und als Standbild senden; Ziehen/Mausrad ändert den Ausschnitt. */
+/** Load an image file, draw the crop region and send it as a still image; dragging/mouse wheel changes the crop. */
 async function startImage(slot: Slot, gen: number): Promise<void> {
   const o = config.screens[slot.index].options;
   if (!o.datei) {
-    setStatus(slot, 'Noch kein Bild gewählt');
+    setStatus(slot, ui('noImage'));
     return;
   }
   const img = new Image();
   img.src = 'file:///' + encodeURI(String(o.datei).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
-    img.onerror = () => reject(new Error('Datei kann nicht gelesen werden'));
+    img.onerror = () => reject(new Error(ui('cannotRead')));
   });
   if (slot.gen !== gen) return;
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -588,7 +616,7 @@ async function startImage(slot: Slot, gen: number): Promise<void> {
     slot.g.fillStyle = '#000';
     slot.g.fillRect(0, 0, SIZE, SIZE);
     slot.g.drawImage(img, sx, sy, sw, sh, 0, 0, SIZE, SIZE);
-    queueFrame(slot); // sendet nur bei geändertem Bild und hält den Mindestabstand ein
+    queueFrame(slot); // sends only if the image changed and respects the minimum gap
     return scale;
   };
 
@@ -618,9 +646,9 @@ function buildVideoOptions(slot: Slot): void {
   };
 
   const pick = document.createElement('button');
-  pick.textContent = 'Video wählen …';
+  pick.textContent = ui('pickVideo');
   pick.addEventListener('click', async () => {
-    const picked = await api.pickFile('Video', ['mp4', 'webm', 'mov', 'm4v', 'mkv']);
+    const picked = await api.pickFile(ui('filterVideo'), ['mp4', 'webm', 'mov', 'm4v', 'mkv']);
     if (!picked) return;
     o.datei = picked;
     persist();
@@ -641,9 +669,9 @@ function buildVideoOptions(slot: Slot): void {
     });
     row(text, input);
   };
-  number('Start (s)', 'start', 0, '0.5');
-  number('Dauer (s)', 'dauer', 4, '0.5');
-  number('Bilder/s', 'fps', 10, '1');
+  number(ui('start'), 'start', 0, '0.5');
+  number(ui('duration'), 'dauer', 4, '0.5');
+  number(ui('fps'), 'fps', 10, '1');
 
   const wide = document.createElement('input');
   wide.type = 'checkbox';
@@ -651,8 +679,8 @@ function buildVideoOptions(slot: Slot): void {
   const last = i + 1 >= slots.length;
   wide.addEventListener('change', () => {
     if (last) {
-      // Am letzten Screen gibt es rechts keinen Nachbarn: Das Video zieht einen Screen nach links
-      // und dieser Screen wird zur rechten Hälfte.
+      // The last screen has no right-hand neighbor: the video moves one screen to the left
+      // and this screen becomes the right half.
       config.screens[i - 1] = { widget: VIDEO_ID, font: config.screens[i - 1].font, options: { ...o, breit: true } };
       config.screens[i] = { widget: PART_ID, font: config.screens[i].font, options: {} };
       persist();
@@ -665,7 +693,7 @@ function buildVideoOptions(slot: Slot): void {
     o.breit = wide.checked;
     const next = slots[i + 1];
     if (wide.checked) {
-      // merken, was der Nachbar bisher zeigte, und beim Abschalten wiederherstellen
+      // remember what the neighbor showed so far, and restore it when switched off
       if (config.screens[i + 1].widget !== PART_ID) config.screens[i].ersetzt = config.screens[i + 1];
       config.screens[i + 1] = { widget: PART_ID, font: config.screens[i + 1].font, options: {} };
     } else {
@@ -677,49 +705,49 @@ function buildVideoOptions(slot: Slot): void {
     startSlot(next);
     startSlot(slot);
   });
-  row(last ? `über Screen ${i} + ${i + 1}` : `über Screen ${i + 1} + ${i + 2}`, wide);
+  row(last ? ui('spanScreens', i, i + 1) : ui('spanScreens', i + 1, i + 2), wide);
 
   if (wide.checked) {
     const offset = document.createElement('input');
     offset.type = 'number';
     offset.step = '10';
     offset.value = String(o.versatz ?? 0);
-    offset.title = 'Positiv: rechte Hälfte startet später. Negativ: früher.';
+    offset.title = ui('offsetTitle');
     offset.addEventListener('change', () => {
       o.versatz = Number(offset.value) || 0;
       persist();
       if (slot.resendRight) slot.resendRight();
       else startSlot(slot);
     });
-    row('Versatz rechts (ms)', offset);
+    row(ui('offsetRight'), offset);
   }
 
   const hint = document.createElement('div');
   hint.className = 'hint';
-  hint.textContent = 'Ausschnitt: in der Vorschau ziehen, Mausrad zoomt';
+  hint.textContent = ui('cropHint');
   slot.optsEl.append(hint);
 }
 
-/** Video-Ausschnitt in Einzelbilder zerlegen, in der App abspielen und als GIF-Schleife ans Gerät geben. */
+/** Split the video section into frames, play it in the app and hand it to the device as a GIF loop. */
 async function startVideo(slot: Slot, gen: number): Promise<void> {
   const i = slot.index;
   const o = config.screens[i].options;
   if (!o.datei) {
-    setStatus(slot, 'Noch kein Video gewählt');
+    setStatus(slot, ui('noVideo'));
     return;
   }
   const next: Slot | undefined = slots[i + 1];
   const wide = Boolean(o.breit) && config.screens[i + 1]?.widget === PART_ID && !!next;
   const W = wide ? SIZE * 2 : SIZE;
 
-  setStatus(slot, 'Lese Video …');
+  setStatus(slot, ui('readingVideo'));
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
   video.src = 'file:///' + encodeURI(String(o.datei).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
   await new Promise<void>((resolve, reject) => {
     video.onloadeddata = () => resolve();
-    video.onerror = () => reject(new Error('Datei kann nicht gelesen werden (Format nicht unterstützt?)'));
+    video.onerror = () => reject(new Error(ui('cannotReadVideo')));
   });
   if (slot.gen !== gen) return;
 
@@ -735,7 +763,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
       video.currentTime = clamp(t, 0, Math.max(0, video.duration - 0.05));
     });
 
-  /** Aktuelles Videobild mit dem gewählten Ausschnitt in die Vorschau(en) zeichnen. */
+  /** Draw the current video frame with the chosen crop region into the preview(s). */
   const paint = () => {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
@@ -745,7 +773,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
     const sh = SIZE / scale;
     const sx = clamp((Number(o.cx ?? 0.5)) * vw - sw / 2, 0, vw - sw);
     const sy = clamp((Number(o.cy ?? 0.5)) * vh - sh / 2, 0, vh - sh);
-    // auf den tatsächlich möglichen Ausschnitt zurückschreiben, damit Ziehen am Rand nicht "nachläuft"
+    // write back the actually possible crop so dragging at the edge does not "lag behind"
     o.cx = (sx + sw / 2) / vw;
     o.cy = (sy + sh / 2) / vh;
     o.zoom = zoom;
@@ -762,7 +790,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
   const render = async () => {
     const my = ++run;
     clearTimeout(slot.timer);
-    // GIF kennt Bilddauern nur in 10-ms-Schritten; am Gerät liefen 50 Bilder/s (20 ms) sauber.
+    // GIF only supports frame durations in 10 ms steps; on the device 50 fps (20 ms) ran cleanly.
     const delay = clamp(Math.round(1000 / (Number(o.fps) || 10) / 10) * 10, 20, 1000);
     const fps = 1000 / delay;
     const start = Math.max(0, Number(o.start) || 0);
@@ -776,7 +804,7 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
       paint();
       left.push(slot.g.getImageData(0, 0, SIZE, SIZE));
       if (wide) right.push(next!.g.getImageData(0, 0, SIZE, SIZE));
-      setStatus(slot, `Rendere Bild ${k + 1} von ${count} …`);
+      setStatus(slot, ui('rendering', k + 1, count));
     }
 
     let k = 0;
@@ -789,12 +817,12 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
     };
     play();
 
-    const note = wanted > count ? `, gekürzt auf ${count} Bilder` : '';
+    const note = wanted > count ? ui('shortenedTo', count) : '';
     if (!config.live || !config.deviceIp) {
-      setStatus(slot, `Vorschau (${count} Bilder${note})`);
+      setStatus(slot, ui('previewFrames', count, note));
       return;
     }
-    setStatus(slot, 'Sende Animation …');
+    setStatus(slot, ui('sendingAnimation'));
     const delays = left.map(() => delay);
     const bytes = (list: ImageData[]) => list.map((d) => new Uint8Array(d.data.buffer));
     const results = [await api.playAnimation(i, bytes(left), delays)];
@@ -803,17 +831,17 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
     if (!alive(my)) return;
     const report = () => {
       const failed = results.find((r) => !r.ok);
-      if (failed) setStatus(slot, `Senden fehlgeschlagen: ${failed.error}`, true);
-      else setStatus(slot, `Video gesendet: ${count} Bilder, ${results.map((r) => Math.round(r.bytes / 1024) + ' kB').join(' + ')}${note}`);
+      if (failed) setStatus(slot, ui('sendFailed', failed.error), true);
+      else setStatus(slot, ui('videoSent', count, results.map((r) => Math.round(r.bytes / 1024) + ' kB').join(' + '), note));
     };
     report();
     if (wide && results[0].ok) {
-      // Versatz geändert: beide Hälften neu starten (ohne neu zu rendern), die rechte um den Versatz verschoben
+      // Offset changed: restart both halves (without re-rendering), the right one shifted by the offset
       let busy = false;
       slot.resendRight = async () => {
         if (!alive(my) || busy) return;
         busy = true;
-        setStatus(slot, `Sende beide Hälften mit ${Number(o.versatz) || 0} ms Versatz …`);
+        setStatus(slot, ui('sendingBoth', Number(o.versatz) || 0));
         results[0] = await api.playAnimation(i, bytes(left), delays);
         if (results[0].ok) results[1] = await sendRight();
         busy = false;
@@ -824,14 +852,14 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
 
   const crop = (dx: number, dy: number, zoomFactor: number) => {
     if (slot.gen !== gen) return;
-    run++; // laufendes Rendern/Abspielen abbrechen
+    run++; // cancel ongoing rendering/playback
     clearTimeout(slot.timer);
     const scale = paint();
     o.zoom = clamp((Number(o.zoom) || 1) * zoomFactor, 1, 8);
     o.cx = Number(o.cx) - dx / (scale * video.videoWidth);
     o.cy = Number(o.cy) - dy / (scale * video.videoHeight);
     paint();
-    setStatus(slot, 'Ausschnitt geändert …');
+    setStatus(slot, ui('cropChanged'));
     clearTimeout(renderTimer);
     renderTimer = window.setTimeout(() => {
       if (slot.gen !== gen) return;
@@ -852,14 +880,14 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
   await render();
 }
 
-/** GIF lesen, jedes Bild mittig auf 128x128 zuschneiden, in der App abspielen und ans Gerät geben. */
+/** Read a GIF, center-crop each frame to 128x128, play it in the app and hand it to the device. */
 async function startGif(slot: Slot, gen: number): Promise<void> {
   const file = config.screens[slot.index].options.datei;
   if (!file) {
-    setStatus(slot, 'Noch keine GIF-Datei gewählt');
+    setStatus(slot, ui('noGif'));
     return;
   }
-  setStatus(slot, 'Lese GIF …');
+  setStatus(slot, ui('readingGif'));
   const bytes: Uint8Array = await api.readFile(file);
   const decoder = new (window as any).ImageDecoder({ data: bytes, type: 'image/gif' });
   await decoder.tracks.ready;
@@ -890,16 +918,16 @@ async function startGif(slot: Slot, gen: number): Promise<void> {
   };
   play();
 
-  const note = total > count ? `, gekürzt von ${total} auf ${count} Bilder` : '';
+  const note = total > count ? ui('shortenedFrom', total, count) : '';
   if (!config.live || !config.deviceIp) {
-    setStatus(slot, `Vorschau (${count} Bilder${note})`);
+    setStatus(slot, ui('previewFrames', count, note));
     return;
   }
-  setStatus(slot, 'Sende Animation …');
+  setStatus(slot, ui('sendingAnimation'));
   const res = await api.playAnimation(slot.index, images.map((d) => new Uint8Array(d.data.buffer)), delays);
   if (slot.gen !== gen) return;
-  if (res.ok) setStatus(slot, `Animation gesendet: ${count} Bilder, ${Math.round(res.bytes / 1024)} kB${note}`);
-  else setStatus(slot, `Senden fehlgeschlagen: ${res.error}`, true);
+  if (res.ok) setStatus(slot, ui('animationSent', count, Math.round(res.bytes / 1024), note));
+  else setStatus(slot, ui('sendFailed', res.error), true);
 }
 
 function buildScreens(): void {
@@ -910,7 +938,7 @@ function buildScreens(): void {
     el.innerHTML = `<h3>Screen ${i + 1}</h3><canvas width="${SIZE}" height="${SIZE}"></canvas><select></select><div class="opts"></div><div class="status"></div>`;
     host.append(el);
     const canvas = el.querySelector('canvas')!;
-    // Ausschnitt: ziehen verschiebt, Mausrad zoomt (nur wenn das Widget slot.crop anbietet)
+    // Crop: dragging pans, mouse wheel zooms (only if the widget provides slot.crop)
     let drag: { x: number; y: number } | null = null;
     const toPixels = () => SIZE / canvas.getBoundingClientRect().width;
     canvas.addEventListener('pointerdown', (e) => {
@@ -940,7 +968,7 @@ function buildScreens(): void {
     };
     slot.select.addEventListener('change', () => {
       const before = config.screens[i];
-      // Zwei-Screen-Video auflösen, wenn eine der beiden Hälften etwas anderes bekommt
+      // Dissolve a two-screen video when either half gets something else
       if (before.widget === PART_ID && config.screens[i - 1]?.widget === VIDEO_ID) {
         config.screens[i - 1].options.breit = false;
         setTimeout(() => startSlot(slots[i - 1]));
@@ -959,16 +987,19 @@ function buildScreens(): void {
 
 function showClaude(): void {
   $('claudeDot').className = `dot ${claude.state}`;
-  if (!claude.updatedAt) return;
+  if (!claude.updatedAt) {
+    $('claudeLine').textContent = ui('claudeNone');
+    return;
+  }
   const parts = [claude.project, claude.step, claude.activity].filter(Boolean);
   $('claudeLine').textContent = `Claude: ${parts.join(' · ') || claude.state}`;
 }
 
-const MOODS: [string, string][] = [
-  ['denkt', 'denkt'], ['liest', 'liest'], ['codet', 'codet'], ['wartet', 'wartet'], ['fertig', 'fertig'],
+const MOODS: [string, UiKey][] = [
+  ['denkt', 'moodThinking'], ['liest', 'moodReading'], ['codet', 'moodCoding'], ['wartet', 'moodWaiting'], ['fertig', 'moodDone'],
 ];
 
-/** Lichtzeile: Werte aus der Konfiguration (beim ersten Mal vom Gerät), jede Änderung geht über persist() an den Hauptprozess. */
+/** Light bar: values from the config (from the device the first time); every change goes to the main process via persist(). */
 async function setupLight(): Promise<void> {
   const info = $('lightInfo');
   api.on('light', (text: string) => { info.textContent = text; });
@@ -1000,7 +1031,10 @@ async function setupLight(): Promise<void> {
     input.type = 'color';
     input.value = l.farben[key];
     input.addEventListener('input', () => { l.farben[key] = input.value; persist(); });
-    lab.append(label, input);
+    const text = document.createElement('span');
+    text.dataset.i18n = label;
+    text.textContent = ui(label);
+    lab.append(text, input);
     moods.append(lab);
   }
   const showMoods = () => { moods.style.display = l.claude ? 'flex' : 'none'; };
@@ -1016,6 +1050,8 @@ async function setupLight(): Promise<void> {
 async function init(): Promise<void> {
   const state = await api.getState();
   config = state.config;
+  uiLang = lang();
+  applyStaticTexts();
   claude = state.claude;
   fonts = state.fonts;
   await loadModules(state.widgets);
@@ -1026,6 +1062,16 @@ async function init(): Promise<void> {
   const ip = $<HTMLInputElement>('ip');
   const brightness = $<HTMLInputElement>('brightness');
   const live = $<HTMLInputElement>('live');
+  const language = $<HTMLSelectElement>('language');
+  language.value = lang();
+  language.addEventListener('change', () => {
+    config.language = language.value === 'de' ? 'de' : 'en';
+    uiLang = lang();
+    persist();
+    applyStaticTexts();
+    showClaude();
+    for (const slot of slots) { fillSelect(slot); startSlot(slot); }
+  });
   const info = $('deviceInfo');
   ip.value = config.deviceIp;
   brightness.value = String(config.brightness);
@@ -1038,23 +1084,23 @@ async function init(): Promise<void> {
     config.brightness = Number(brightness.value);
     persist();
     const res = await api.setBrightness(config.brightness);
-    info.textContent = res.ok ? `Helligkeit ${config.brightness} %` : `Helligkeit: ${res.error}`;
+    info.textContent = res.ok ? ui('brightnessSet', config.brightness) : ui('brightnessError', res.error);
   });
   $('discover').addEventListener('click', async () => {
-    info.textContent = 'Suche …';
+    info.textContent = ui('searching');
     try {
       const devices = await api.discover();
-      if (!devices.length) { info.textContent = 'Kein Gerät gefunden'; return; }
+      if (!devices.length) { info.textContent = ui('noDeviceFound'); return; }
       ip.value = config.deviceIp = devices[0].DevicePrivateIP;
       persist();
       resend();
-      info.textContent = `${devices[0].DeviceName} gefunden`;
+      info.textContent = ui('deviceFound', devices[0].DeviceName);
     } catch (e: any) {
-      info.textContent = `Suche fehlgeschlagen: ${e.message ?? e}`;
+      info.textContent = ui('searchFailed', e.message ?? e);
     }
   });
   $('openWidgets').addEventListener('click', () => api.openWidgets());
-  // Alles erneut senden, z.B. nachdem am Gerät selbst die Anzeige umgestellt wurde
+  // Resend everything, e.g. after the display was switched on the device itself
   $('syncAll').addEventListener('click', () => {
     for (const slot of slots) startSlot(slot);
   });

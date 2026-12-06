@@ -1,9 +1,9 @@
-// Client für die lokale HTTP-API der Times Gate.
-// POST http://<ip>:9000/divoom_api, JSON mit "Command" (anders als beim Pixoo-64: Port 80, /post).
+// Client for the Times Gate's local HTTP API.
+// POST http://<ip>:9000/divoom_api, JSON with "Command" (unlike the Pixoo-64: port 80, /post).
 
 export const LCD_COUNT = 5;
 export const SIZE = 128;
-/** Pause zwischen zwei Befehlen an das Gerät. */
+/** Pause between two commands sent to the device. */
 const GAP_MS = 500;
 
 export interface DivoomDevice {
@@ -15,7 +15,7 @@ export interface DivoomDevice {
 
 export class Divoom {
   private queue: Promise<unknown> = Promise.resolve();
-  // Aufsteigend auch über App-Neustarts hinweg (Sekunden seit 1970), damit das Gerät nie eine "alte" Nummer sieht.
+  // Increasing even across app restarts (seconds since 1970), so the device never sees an "old" number.
   private picId = Math.floor(Date.now() / 1000);
 
   constructor(public ip: string, public port = 9000) {}
@@ -34,15 +34,15 @@ export class Divoom {
     return json;
   }
 
-  /** Befehle laufen strikt nacheinander – das Gerät verträgt keine parallelen Uploads. */
+  /** Commands run strictly one after another – the device can't handle parallel uploads. */
   command(body: object, timeoutMs = 8000): Promise<any> {
     const run = this.queue.then(() => this.post(body, timeoutMs));
-    // Atempause nach jedem Befehl: dicht aufeinander folgende Uploads haben das Gerät abstürzen lassen.
+    // Breather after every command: uploads in quick succession have crashed the device.
     this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
     return run;
   }
 
-  /** Ein 128x128-JPEG (Base64) auf einen der 5 Screens (0..4) legen. */
+  /** Put a 128x128 JPEG (Base64) onto one of the 5 screens (0..4). */
   sendFrame(lcd: number, jpegBase64: string): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
     return this.command(
@@ -60,7 +60,7 @@ export class Divoom {
     );
   }
 
-  /** Das Gerät holt sich ein (animiertes) GIF selbst von der URL und spielt es in Schleife ab. */
+  /** The device fetches an (animated) GIF from the URL itself and plays it in a loop. */
   playGif(lcd: number, url: string): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
     return this.command({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000);
@@ -70,12 +70,12 @@ export class Divoom {
     return this.command({ Command: 'Channel/SetBrightness', Brightness: Math.round(value) });
   }
 
-  /** Umgebungslicht lesen: { OnOff, KeyOnOff, Brightness, SelectLightIndex, ColorCycle, Color, LightList: [{ SelectEffect }] }. */
+  /** Read the ambient light: { OnOff, KeyOnOff, Brightness, SelectLightIndex, ColorCycle, Color, LightList: [{ SelectEffect }] }. */
   getRGBInfo(): Promise<any> {
     return this.command({ Command: 'Channel/GetRGBInfo' }, 4000);
   }
 
-  /** Umgebungslicht setzen – das Gerät erwartet immer die vollständige Einstellung (Felder wie bei getRGBInfo). */
+  /** Set the ambient light – the device always expects the complete setting (same fields as getRGBInfo). */
   setRGBInfo(info: object): Promise<any> {
     return this.command({ Command: 'Channel/SetRGBInfo', ...info }, 4000);
   }
@@ -85,7 +85,7 @@ export class Divoom {
   }
 }
 
-/** Fragt Divooms Dienst nach Geräten im selben LAN (so findet auch die Handy-App das Gerät). */
+/** Asks Divoom's service for devices on the same LAN (this is also how the phone app finds the device). */
 export async function discover(): Promise<DivoomDevice[]> {
   const res = await fetch('https://app.divoom-gz.com/Device/ReturnSameLANDevice', {
     method: 'POST',

@@ -1,4 +1,4 @@
-// CPU- und RAM-Auslastung des PCs, alle 10 s neu gezeichnet.
+// CPU and RAM load of the PC, redrawn every 10 s.
 const CYAN = '#00f0ff';
 const PINK = '#ff2a6d';
 const YELLOW = '#fcee0a';
@@ -17,7 +17,7 @@ function cyberpunk(g, ctx) {
   g.textBaseline = 'top';
   g.textAlign = 'left';
 
-  // Hintergrund: dunkler Verlauf mit Raster
+  // Background: dark gradient with grid
   const bg = g.createLinearGradient(0, 0, 128, 128);
   bg.addColorStop(0, '#0a0514');
   bg.addColorStop(1, '#03101a');
@@ -27,7 +27,7 @@ function cyberpunk(g, ctx) {
   for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 1, 128);
   for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 1);
 
-  // Rahmen mit abgeschrägten Ecken
+  // Frame with beveled corners
   g.strokeStyle = CYAN;
   g.lineWidth = 1;
   glow(g, CYAN, 6);
@@ -37,7 +37,7 @@ function cyberpunk(g, ctx) {
   g.stroke();
   glow(g, 'transparent', 0);
 
-  // Kopfzeile: gelbes Etikett, rechts die Lampe (grün / gelb ab 70 % / pink ab 90 %)
+  // Header: yellow label, lamp on the right (green / yellow from 70 % / pink from 90 %)
   g.fillStyle = YELLOW;
   g.beginPath();
   g.moveTo(6, 6); g.lineTo(74, 6); g.lineTo(82, 14); g.lineTo(82, 19); g.lineTo(6, 19); g.closePath();
@@ -51,7 +51,7 @@ function cyberpunk(g, ctx) {
   g.fillRect(112, 8, 8, 8);
   glow(g, 'transparent', 0);
 
-  // Balken aus Segmenten
+  // Segmented bars
   const bar = (label, value, y, color) => {
     g.textAlign = 'left';
     g.fillStyle = DIM;
@@ -76,7 +76,7 @@ function cyberpunk(g, ctx) {
   bar('CPU', cpu, 26, CYAN);
   bar('RAM', ram, 63, PINK);
 
-  // Fußzeile: belegter Speicher
+  // Footer: memory in use
   const gb = (b) => (b / 1073741824).toFixed(1).replace('.', ',');
   g.textAlign = 'left';
   g.fillStyle = DIM;
@@ -94,6 +94,7 @@ export default {
   sendGap: 10000,
   options: { theme: 'Simple' },
   choices: { theme: ['Simple', 'Cyberpunk'] },
+  labels: { theme: 'Theme' },
 
   draw(g, ctx) {
     if (ctx.options.theme === 'Cyberpunk') return cyberpunk(g, ctx);

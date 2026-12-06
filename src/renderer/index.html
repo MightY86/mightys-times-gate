@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file: https:; media-src 'self' file: blob:">
@@ -8,24 +8,25 @@
 </head>
 <body>
   <header>
-    <label>Gerät <input id="ip" placeholder="IP-Adresse" size="14"></label>
-    <button id="discover">Suchen</button>
+    <label><span data-i18n="device"></span> <input id="ip" data-i18n-placeholder="ipPlaceholder" size="14"></label>
+    <button id="discover" data-i18n="search"></button>
     <span id="deviceInfo" class="muted"></span>
-    <label>Helligkeit <input id="brightness" type="range" min="0" max="100"></label>
-    <label><input id="live" type="checkbox"> Live senden</label>
-    <button id="syncAll" title="Schickt den aktuellen Inhalt aller Screens erneut ans Gerät">Alle Screens senden</button>
+    <label><span data-i18n="brightness"></span> <input id="brightness" type="range" min="0" max="100"></label>
+    <label><input id="live" type="checkbox"> <span data-i18n="live"></span></label>
+    <label><span data-i18n="language"></span> <select id="language"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+    <button id="syncAll" data-i18n="syncAll" data-i18n-title="syncAllTitle"></button>
     <span class="spacer"></span>
-    <button id="openWidgets">Widgets-Ordner</button>
+    <button id="openWidgets" data-i18n="widgetsFolder"></button>
   </header>
 
   <section id="light" class="bar">
-    <strong>Licht</strong>
-    <label><input id="lightOn" type="checkbox"> an</label>
-    <label>Farbe <input id="lightColor" type="color"></label>
-    <label>Helligkeit <input id="lightBrightness" type="range" min="0" max="100"></label>
-    <label>Effekt <select id="lightEffect"></select></label>
-    <label title="Farbe wandert von selbst durch das Spektrum"><input id="lightCycle" type="checkbox"> Farbwechsel</label>
-    <label title="Während Claude arbeitet, zeigt das Licht den Status"><input id="lightClaude" type="checkbox"> folgt Claude</label>
+    <strong data-i18n="light"></strong>
+    <label><input id="lightOn" type="checkbox"> <span data-i18n="lightOn"></span></label>
+    <label><span data-i18n="color"></span> <input id="lightColor" type="color"></label>
+    <label><span data-i18n="brightness"></span> <input id="lightBrightness" type="range" min="0" max="100"></label>
+    <label><span data-i18n="effect"></span> <select id="lightEffect"></select></label>
+    <label data-i18n-title="colorCycleTitle"><input id="lightCycle" type="checkbox"> <span data-i18n="colorCycle"></span></label>
+    <label data-i18n-title="followClaudeTitle"><input id="lightClaude" type="checkbox"> <span data-i18n="followClaude"></span></label>
     <span id="lightMoods"></span>
     <span class="spacer"></span>
     <span id="lightInfo" class="muted"></span>
@@ -35,9 +36,10 @@
 
   <footer>
     <span class="dot" id="claudeDot"></span>
-    <span id="claudeLine" class="muted">Claude: noch keine Ereignisse (Hooks mit „npm run install-hooks“ einrichten)</span>
+    <span id="claudeLine" class="muted"></span>
   </footer>
 
+  <script src="../../dist/renderer/i18n.js"></script>
   <script src="../../dist/renderer/renderer.js"></script>
 </body>
 </html>

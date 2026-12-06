@@ -1,5 +1,5 @@
-// Trägt in ~/.claude/settings.json Hooks ein, die jedes Claude-Code-Ereignis an die
-// Times-Gate-App melden (POST http://127.0.0.1:47800/claude). Mit --remove wieder entfernen.
+// Adds hooks to ~/.claude/settings.json that report every Claude Code event to the
+// Times Gate app (POST http://127.0.0.1:47800/claude). Remove them again with --remove.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -30,5 +30,5 @@ if (!Object.keys(settings.hooks).length) delete settings.hooks;
 
 fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
-console.log(remove ? `Hooks entfernt aus ${file}` : `Hooks eingetragen in ${file} (Sicherung: settings.json.timesgate-backup)`);
-console.log('Gilt für neu gestartete Claude-Sitzungen.');
+console.log(remove ? `Hooks removed from ${file}` : `Hooks added to ${file} (backup: settings.json.timesgate-backup)`);
+console.log('Applies to newly started Claude sessions.');

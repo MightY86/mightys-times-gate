@@ -1,14 +1,14 @@
-// Nimmt Claude-Code-Hook-Ereignisse per HTTP entgegen (POST /claude) und
-// leitet daraus ab, was der Agent gerade tut.
+// Receives Claude Code hook events over HTTP (POST /claude) and
+// derives from them what the agent is currently doing.
 
 import http from 'node:http';
 import path from 'node:path';
 
 export interface ClaudeStatus {
   state: 'idle' | 'working' | 'waiting' | 'done';
-  /** Was gerade passiert, z.B. "Lese main.ts" oder die Beschreibung eines Befehls. */
+  /** What is happening right now, e.g. "Reading main.ts" or a command's description. */
   activity: string;
-  /** Aktueller Schritt der Aufgabenliste, falls bekannt. */
+  /** Current step of the task list, if known. */
   step: string;
   project: string;
   tool: string;
@@ -28,33 +28,47 @@ const short = (s: unknown, n = 80) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 
-function describeTool(tool: string, input: any): string {
+export type Lang = 'en' | 'de';
+
+const TEXT = {
+  en: {
+    read: 'Reading', edit: 'Editing', grep: (p: string) => `Searching "${p}"`, glob: 'Finding files', web: 'Web search:',
+    fetch: 'Reading page', ask: 'Asking a question', thinking: 'Thinking …', waiting: 'Waiting for you', done: 'Done',
+  },
+  de: {
+    read: 'Lese', edit: 'Bearbeite', grep: (p: string) => `Suche „${p}“`, glob: 'Suche Dateien', web: 'Websuche:',
+    fetch: 'Lese Webseite', ask: 'Stellt eine Frage', thinking: 'Denkt nach …', waiting: 'Wartet auf dich', done: 'Fertig',
+  },
+};
+
+function describeTool(tool: string, input: any, lang: Lang): string {
+  const t = TEXT[lang];
   input = input ?? {};
   switch (tool) {
     case 'Bash':
     case 'PowerShell':
       return short(input.description || input.command);
     case 'Read':
-      return `Lese ${base(input.file_path)}`;
+      return `${t.read} ${base(input.file_path)}`;
     case 'Edit':
     case 'Write':
     case 'NotebookEdit':
-      return `Bearbeite ${base(input.file_path || input.notebook_path)}`;
+      return `${t.edit} ${base(input.file_path || input.notebook_path)}`;
     case 'Grep':
-      return `Suche „${short(input.pattern, 40)}“`;
+      return t.grep(short(input.pattern, 40));
     case 'Glob':
-      return `Suche Dateien ${short(input.pattern, 40)}`;
+      return `${t.glob} ${short(input.pattern, 40)}`;
     case 'WebSearch':
-      return `Websuche: ${short(input.query, 60)}`;
+      return `${t.web} ${short(input.query, 60)}`;
     case 'WebFetch':
-      return `Lese Webseite ${short(input.url, 60)}`;
+      return `${t.fetch} ${short(input.url, 60)}`;
     case 'Agent':
     case 'Task':
       return `Subagent: ${short(input.description, 60)}`;
     case 'Skill':
       return `Skill ${short(input.skill, 40)}`;
     case 'AskUserQuestion':
-      return 'Stellt eine Frage';
+      return t.ask;
   }
   const hint = input.action_summary || input.description || input.title;
   // mcp__server__tool_name -> "tool name"
@@ -69,7 +83,14 @@ export class ClaudeStatusServer {
   };
   private server?: http.Server;
 
-  constructor(private onChange: (s: ClaudeStatus) => void) {}
+  constructor(
+    private onChange: (s: ClaudeStatus) => void,
+    private getLang: () => Lang = () => 'en',
+  ) {}
+
+  private get text() {
+    return TEXT[this.getLang() === 'de' ? 'de' : 'en'];
+  }
 
   get status(): ClaudeStatus {
     return this.latest;
@@ -88,12 +109,12 @@ export class ClaudeStatusServer {
         try {
           this.handle(JSON.parse(body));
         } catch {
-          /* kaputtes Ereignis ignorieren */
+          /* ignore malformed event */
         }
       });
     });
-    this.server.on('error', (e) => console.error('[claude] Server-Fehler:', e.message));
-    this.server.listen(port, '127.0.0.1', () => console.log(`[claude] Hook-Empfänger auf 127.0.0.1:${port}`));
+    this.server.on('error', (e) => console.error('[claude] server error:', e.message));
+    this.server.listen(port, '127.0.0.1', () => console.log(`[claude] hook receiver on 127.0.0.1:${port}`));
   }
 
   private handle(ev: any): void {
@@ -122,7 +143,7 @@ export class ClaudeStatusServer {
     switch (event) {
       case 'UserPromptSubmit':
         st.state = 'working';
-        st.activity = 'Denkt nach …';
+        st.activity = this.text.thinking;
         st.tool = '';
         st.step = '';
         s.plan = [];
@@ -135,7 +156,7 @@ export class ClaudeStatusServer {
         if (tool.endsWith('update_plan')) {
           this.trackPlan(s, ev.tool_input);
         } else {
-          st.activity = describeTool(tool, ev.tool_input);
+          st.activity = describeTool(tool, ev.tool_input, this.getLang() === 'de' ? 'de' : 'en');
         }
         break;
       }
@@ -144,11 +165,11 @@ export class ClaudeStatusServer {
         break;
       case 'Notification':
         st.state = 'waiting';
-        st.activity = short(ev.message || 'Wartet auf dich', 80);
+        st.activity = short(ev.message || this.text.waiting, 80);
         break;
       case 'Stop':
         st.state = 'done';
-        st.activity = 'Fertig';
+        st.activity = this.text.done;
         st.tool = '';
         break;
       case 'SessionStart':
@@ -161,7 +182,7 @@ export class ClaudeStatusServer {
     this.publish(st);
   }
 
-  /** Aufgabenliste der Desktop-App mitlesen, damit der aktuelle Schritt angezeigt werden kann. */
+  /** Track the desktop app's task list so the current step can be shown. */
   private trackPlan(s: Session, input: any): void {
     if (!input) return;
     if (Array.isArray(input.items)) {

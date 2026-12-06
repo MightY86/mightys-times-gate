@@ -1,5 +1,5 @@
-# Gibt alle 3 s eine JSON-Zeile mit CPU- und GPU-Temperatur aus (wird von der App gestartet).
-# GPU: nvidia-smi. CPU: LibreHardwareMonitor, falls es läuft (echte Kerntemperatur), sonst die ACPI-Thermalzone.
+# Prints a JSON line with CPU and GPU temperature every 3 s (started by the app).
+# GPU: nvidia-smi. CPU: LibreHardwareMonitor if it is running (real core temperature), otherwise the ACPI thermal zone.
 $ErrorActionPreference = 'SilentlyContinue'
 $smi = Get-Command nvidia-smi
 while ($true) {
