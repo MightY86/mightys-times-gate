@@ -6,6 +6,8 @@ Desktop app (Electron + TypeScript) for the **Divoom Times Gate**: each of the f
 clock, system load, temperatures, Git status, feed reader, GIFs, videos or your own widget written in a few lines.
 It also controls the ambient light and shows what [Claude Code](https://claude.com/claude-code) is doing right now.
 
+![MightY's Times Gate: preview of the five screens with Claude status, Claude NPC, feed reader, clock and Git repo](docs/screenshot.png)
+
 ## Contents
 
 - [Features](#features)

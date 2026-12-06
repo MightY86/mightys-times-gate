@@ -7,6 +7,8 @@ Uhr, Systemauslastung, Temperaturen, Git-Status, Feedreader, GIFs, Videos oder e
 geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anzeige dessen, was
 [Claude Code](https://claude.com/claude-code) gerade tut.
 
+![MightY's Times Gate: Vorschau der fünf Screens mit Claude-Status, Claude-NPC, Feedreader, Uhr und Git-Repo](docs/screenshot.png)
+
 ## Inhalt
 
 - [Funktionen](#funktionen)

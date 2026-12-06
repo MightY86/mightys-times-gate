@@ -77,7 +77,10 @@ function saveConfig(next: Config): void {
   const languageChanged = next.language !== config.language;
   config = next;
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-  if (languageChanged) updateTrayMenu();
+  if (languageChanged) {
+    updateTrayMenu();
+    light.relabel();
+  }
   if (divoom.ip !== config.deviceIp || divoom.port !== config.devicePort) {
     divoom = new Divoom(config.deviceIp, config.devicePort);
   }

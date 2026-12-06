@@ -65,6 +65,7 @@ export class LightController {
   private timer?: NodeJS.Timeout;
   private claude: ClaudeStatus | null = null;
   public status = '';
+  private describe: (() => string) | null = null;
 
   constructor(
     private getDivoom: () => Divoom,
@@ -135,10 +136,13 @@ export class LightController {
       await d.setRGBInfo(w.body);
       this.sentKey = key;
       this.device = { ...this.device, ...w.body };
-      const what = w.mood ? this.t('lightClaude', this.t(w.mood)) : this.t(cfg.an ? 'lightFixed' : 'lightOff');
-      this.report(this.t('light', `${what} (${w.body.Color})`));
+      const { mood, body } = w;
+      this.report(() => {
+        const what = mood ? this.t('lightClaude', this.t(mood)) : this.t(cfg.an ? 'lightFixed' : 'lightOff');
+        return this.t('light', `${what} (${body.Color})`);
+      });
     } catch (e: any) {
-      this.report(this.t('light', e.message ?? e));
+      this.report(() => this.t('light', e.message ?? e));
       return; // next attempt on the 5 s tick
     } finally {
       this.sending = false;
@@ -149,8 +153,14 @@ export class LightController {
     if (again && JSON.stringify(again.body) !== this.sentKey) setTimeout(() => this.update(), 100);
   }
 
-  private report(text: string): void {
-    this.status = text;
-    this.onStatus(text);
+  /** Build the status text again, e.g. after the language changed. */
+  relabel(): void {
+    if (this.describe) this.report(this.describe);
+  }
+
+  private report(describe: () => string): void {
+    this.describe = describe;
+    this.status = describe();
+    this.onStatus(this.status);
   }
 }
