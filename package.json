@@ -2,7 +2,7 @@
   "name": "mightys-times-gate",
   "productName": "MightY's Times Gate",
   "version": "0.2.0",
-  "description": "Desktop app for the Divoom Times Gate: configure its five screens and write your own widgets",
+  "description": "Desktop app for the Divoom Times Gate 2: configure its five screens and write your own widgets",
   "license": "MIT",
   "author": "MightY86",
   "main": "dist/main/main.js",

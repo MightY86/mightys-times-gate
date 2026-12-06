@@ -2,13 +2,13 @@
 
 **English** | [Deutsch](README.de.md)
 
-Desktop app (Electron + TypeScript) for the **Divoom Times Gate**: each of the five 128×128 screens gets a widget –
+Desktop app (Electron + TypeScript) for the **Divoom Times Gate 2**: each of the five 128×128 screens gets a widget –
 clock, system load, temperatures, Git status, feed reader, GIFs, videos or your own widget written in a few lines.
 It also controls the ambient light and shows what [Claude Code](https://claude.com/claude-code) is doing right now.
 
 ![MightY's Times Gate: preview of the five screens with Claude status, Claude NPC, feed reader, clock and Git repo](docs/screenshot.png)
 
-![The Divoom Times Gate showing the same five widgets](docs/device.jpg)
+![The Divoom Times Gate 2 showing the same five widgets](docs/device.jpg)
 
 ## Contents
 
@@ -21,7 +21,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - [Claude Code integration](#claude-code-integration)
 - [Ambient light](#ambient-light)
 - [Autostart](#autostart)
-- [Device API (Times Gate)](#device-api-times-gate)
+- [Device API (Times Gate 2)](#device-api-times-gate-2)
 - [Project structure](#project-structure)
 - [License](#license)
 
@@ -39,7 +39,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 ## Requirements
 
 - Windows 10/11 (autostart, temperatures and the program file are Windows-specific)
-- A Divoom Times Gate on the same network
+- A Divoom Times Gate 2 on the same network (developed and tested with version 2; the first Times Gate has not been tried)
 - For animations: the Windows firewall must allow incoming connections to the app (the device downloads the GIFs from it)
 - Optional: NVIDIA graphics card (`nvidia-smi`) for the GPU temperature,
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) for the real CPU core temperature
@@ -294,9 +294,9 @@ From source without autostart, the app can be started independently of a termina
 Start-Process ".\node_modules\electron\dist\electron.exe" -ArgumentList '"."'
 ```
 
-## Device API (Times Gate)
+## Device API (Times Gate 2)
 
-Divoom has not published official API documentation for the Times Gate. These commands were determined on the
+Divoom has not published official API documentation for the Times Gate 2. These commands were determined on the
 device and are used by the app – all as `POST http://<ip>:9000/divoom_api` with a JSON body `{ "Command": … }`:
 
 | Command | Purpose |
