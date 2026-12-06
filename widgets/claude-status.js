@@ -101,7 +101,7 @@ export default {
   name: 'Claude Status',
   interval: 250,   // notice status changes quickly …
   sendGap: 1000,   // … but send at most one image per second
-  options: { theme: 'Simple', groesse: 13 },
+  options: { theme: 'Cyberpunk', groesse: 13 },
   labels: { theme: 'Theme', groesse: { en: 'Text size', de: 'Schriftgröße' } },
   choices: { theme: ['Simple', 'Cyberpunk'] },
 

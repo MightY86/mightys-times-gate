@@ -1,5 +1,6 @@
 // Client for the Times Gate's local HTTP API.
 // POST http://<ip>:9000/divoom_api, JSON with "Command" (unlike the Pixoo-64: port 80, /post).
+import os from 'node:os';
 
 export const LCD_COUNT = 5;
 export const SIZE = 128;
@@ -86,11 +87,61 @@ export class Divoom {
 }
 
 /** Asks Divoom's service for devices on the same LAN (this is also how the phone app finds the device). */
-export async function discover(): Promise<DivoomDevice[]> {
+async function discoverCloud(): Promise<DivoomDevice[]> {
   const res = await fetch('https://app.divoom-gz.com/Device/ReturnSameLANDevice', {
     method: 'POST',
     signal: AbortSignal.timeout(10000),
   });
   const json: any = await res.json();
   return json.DeviceList ?? [];
+}
+
+const PRIVATE = /^(10.|192.168.|172.(1[6-9]|2d|3[01]).)/;
+
+/** Answers on port 9000 like a Times Gate? */
+async function probe(ip: string): Promise<boolean> {
+  try {
+    const res = await fetch(`http://${ip}:9000/divoom_api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ Command: 'Channel/GetOnOffScreen' }),
+      signal: AbortSignal.timeout(1500),
+    });
+    const json: any = await res.json();
+    return json?.ReturnCode === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks every address of the own local networks (the /24 around each private IPv4 address) on port 9000.
+ * Works without the Divoom service and without an account.
+ */
+async function discoverLan(): Promise<DivoomDevice[]> {
+  const candidates = new Set<string>();
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family !== 'IPv4' || a.internal || !PRIVATE.test(a.address)) continue;
+      const prefix = a.address.split('.').slice(0, 3).join('.');
+      for (let i = 1; i < 255; i++) if (`${prefix}.${i}` !== a.address) candidates.add(`${prefix}.${i}`);
+    }
+  }
+  const queue = [...candidates];
+  const found: string[] = [];
+  const worker = async () => {
+    for (let ip = queue.shift(); ip; ip = queue.shift()) if (await probe(ip)) found.push(ip);
+  };
+  await Promise.all(Array.from({ length: 64 }, worker));
+  return found.sort().map((ip) => ({ DeviceName: 'Times Gate', DeviceId: 0, DevicePrivateIP: ip, DeviceMac: '' }));
+}
+
+/** Local network scan and Divoom's service together; devices from the service keep their name. */
+export async function discover(): Promise<DivoomDevice[]> {
+  const [cloud, lan] = await Promise.allSettled([discoverCloud(), discoverLan()]);
+  const byIp = new Map<string, DivoomDevice>();
+  if (lan.status === 'fulfilled') for (const d of lan.value) byIp.set(d.DevicePrivateIP, d);
+  if (cloud.status === 'fulfilled') for (const d of cloud.value) byIp.set(d.DevicePrivateIP, d);
+  if (!byIp.size && cloud.status === 'rejected' && lan.status === 'rejected') throw cloud.reason;
+  return [...byIp.values()];
 }

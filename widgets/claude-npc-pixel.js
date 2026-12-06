@@ -237,6 +237,7 @@ export default {
   delay: 120,
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
+  font: false,     // draws no text: no font selection
   options: { farbe: '#e08a4a', schlafNach: 120, jubelDauer: 30 },
   labels: { farbe: { en: 'Color', de: 'Farbe' }, schlafNach: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' }, jubelDauer: { en: 'Cheer for (s)', de: 'Jubeln für (s)' } },
 

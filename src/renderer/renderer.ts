@@ -10,6 +10,8 @@ interface WidgetModule {
   name?: Localized;
   /** Display names for options: { minuten: { en: 'Minutes', de: 'Minuten' } }. Defaults to the option key. */
   labels?: Record<string, Localized>;
+  /** false: the widget draws no text, so no font selection is shown. */
+  font?: boolean;
   /** Milliseconds between two draw() calls (default 1000). */
   interval?: number | ((ctx: WidgetContext) => number);
   /** Minimum gap in ms between two images sent to the device (default 3000). Images are only sent when they changed anyway. */
@@ -234,7 +236,7 @@ function buildOptions(slot: Slot): void {
     fileRow(slot, file, button);
     return;
   }
-  if (slot.mod) {
+  if (slot.mod && slot.mod.font !== false) {
     const label = document.createElement('label');
     label.append(ui('font'));
     const select = document.createElement('select');
@@ -1091,19 +1093,43 @@ async function init(): Promise<void> {
     const res = await api.setBrightness(config.brightness);
     info.textContent = res.ok ? ui('brightnessSet', config.brightness) : ui('brightnessError', res.error);
   });
-  $('discover').addEventListener('click', async () => {
+  const useDevice = (address: string) => {
+    ip.value = config.deviceIp = address;
+    persist();
+    resend();
+  };
+  /** Searches the local network and Divoom's service; with several devices a dropdown picks one. */
+  const search = async () => {
+    const button = $<HTMLButtonElement>('discover');
+    button.disabled = true;
     info.textContent = ui('searching');
     try {
-      const devices = await api.discover();
-      if (!devices.length) { info.textContent = ui('noDeviceFound'); return; }
-      ip.value = config.deviceIp = devices[0].DevicePrivateIP;
-      persist();
-      resend();
-      info.textContent = ui('deviceFound', devices[0].DeviceName);
+      const devices: { DeviceName: string; DevicePrivateIP: string }[] = await api.discover();
+      info.textContent = '';
+      if (!devices.length) {
+        info.textContent = ui('noDeviceFound');
+      } else if (devices.length === 1) {
+        useDevice(devices[0].DevicePrivateIP);
+        info.textContent = ui('deviceFound', devices[0].DeviceName);
+      } else {
+        // Keep the current device if it was found, otherwise take the first one
+        const current = devices.find((d) => d.DevicePrivateIP === config.deviceIp) ?? devices[0];
+        useDevice(current.DevicePrivateIP);
+        const pick = document.createElement('select');
+        for (const d of devices) pick.add(new Option(`${d.DeviceName} (${d.DevicePrivateIP})`, d.DevicePrivateIP));
+        pick.value = current.DevicePrivateIP;
+        pick.addEventListener('change', () => useDevice(pick.value));
+        info.append(ui('devicesFound', devices.length), ' ', pick);
+      }
     } catch (e: any) {
       info.textContent = ui('searchFailed', e.message ?? e);
+    } finally {
+      button.disabled = false;
     }
-  });
+  };
+  $('discover').addEventListener('click', search);
+  // First start: look for the device right away
+  if (!config.deviceIp) search();
   $('openWidgets').addEventListener('click', () => api.openWidgets());
   // Resend everything, e.g. after the display was switched on the device itself
   $('syncAll').addEventListener('click', () => {

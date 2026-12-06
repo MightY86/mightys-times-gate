@@ -80,7 +80,7 @@ legt eine Programmdatei „MightY's Times Gate.exe“ mit eigenem Symbol an, dam
 
 ## Bedienung
 
-1. Oben die IP-Adresse der Times Gate eintragen oder **Suchen** klicken (findet Geräte im selben Netz über den Divoom-Dienst).
+1. Oben die IP-Adresse der Times Gate eintragen oder **Suchen** klicken: Die App fragt jede Adresse im lokalen Netz auf Port 9000 ab und zusätzlich den Divoom-Dienst; bei mehreren Geräten erscheint eine Auswahl. Beim ersten Start sucht sie von selbst.
 2. Unter jedem Screen ein Widget wählen; seine Einstellungen erscheinen darunter.
 3. **Sprache** stellt Oberfläche und Widgets auf Englisch oder Deutsch um (voreingestellt ist Englisch).
 4. **Live senden** schickt die Inhalte ans Gerät, **Alle Screens senden** überträgt alles erneut
@@ -105,7 +105,7 @@ Die Einstellungen liegen in `config.json` (installierte App: in `%APPDATA%\Might
 | Text | einfachstes Beispiel: fester Text |
 | GIF-Datei, Video-Datei, Bild | eingebaut: Datei wählen, Ausschnitt in der Vorschau ziehen, Mausrad zoomt |
 
-Viele Widgets bieten die Themes *Simple* und *Cyberpunk*.
+Viele Widgets bieten die Themes *Cyberpunk* (voreingestellt) und *Simple*.
 
 **Grenzen für Animationen:** höchstens 600 Bilder und 3,8 MB pro GIF. Größere Dateien spielt das Gerät nicht
 vollständig ab, sehr große lassen es abstürzen. Ein Video über zwei Screens lädt jede Hälfte einzeln; exakt
@@ -126,6 +126,7 @@ export default {
   choices: { theme: ['A', 'B'] },       // optional: Option als Dropdown
   pick: { ordner: 'folder' },           // optional: Option per Ordner-Dialog
   labels: { farbe: { en: 'Color', de: 'Farbe' } }, // optional: Beschriftung der Optionen je Sprache
+  // font: false,                       // optional: Widget zeichnet keinen Text – blendet die Schriftauswahl aus
   draw(g, ctx) {                        // g = CanvasRenderingContext2D, 128×128, schwarz vorbelegt
     g.fillStyle = ctx.options.farbe;
     g.fillText(ctx.now.toLocaleTimeString(), 10, 60);

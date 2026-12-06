@@ -8,6 +8,7 @@ export default {
   name: 'Claude NPC',
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
+  font: false,     // shows only GIFs: no font selection
   options: { schlafNach: 120 },
   labels: { schlafNach: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
 

@@ -92,7 +92,7 @@ export default {
   name: 'System',
   interval: 10000,
   sendGap: 10000,
-  options: { theme: 'Simple' },
+  options: { theme: 'Cyberpunk' },
   choices: { theme: ['Simple', 'Cyberpunk'] },
   labels: { theme: 'Theme' },
 

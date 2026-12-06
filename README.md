@@ -78,7 +78,7 @@ Manager. Run it again after any `npm install` that updates Electron.
 
 ## Usage
 
-1. At the top, enter the Times Gate's IP address or click **Search** (finds devices on the same network via the Divoom service).
+1. At the top, enter the Times Gate's IP address or click **Search**: the app asks every address in the local network on port 9000 and also Divoom's service; with several devices a dropdown appears. On first start it searches by itself.
 2. Choose a widget below each screen; its settings appear underneath.
 3. **Language** switches the interface and the widgets between English and German (English by default).
 4. **Send live** sends the content to the device; **Send all screens** transfers everything again (e.g. after something was changed on the device itself).
@@ -102,7 +102,7 @@ Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times
 | Text | simplest example: fixed text |
 | Image, GIF and video file | built in: pick a file, drag the crop region in the preview, mouse wheel zooms |
 
-Many widgets offer the themes *Simple* and *Cyberpunk*.
+Many widgets offer the themes *Cyberpunk* (default) and *Simple*.
 
 **Limits for animations:** at most 600 frames and 3.8 MB per GIF. The device doesn't play larger files completely,
 and very large ones crash it. A video spanning two screens loads each half separately, so they are not guaranteed
@@ -123,6 +123,7 @@ export default {
   choices: { theme: ['A', 'B'] },       // optional: option as a dropdown
   pick: { folder: 'folder' },           // optional: option chosen via a folder dialog
   labels: { color: { en: 'Color', de: 'Farbe' } }, // optional: option labels per language
+  // font: false,                       // optional: the widget draws no text – hides the font selection
   draw(g, ctx) {                        // g = CanvasRenderingContext2D, 128×128, prefilled black
     g.fillStyle = ctx.options.color;
     g.fillText(ctx.now.toLocaleTimeString(ctx.locale), 10, 60);

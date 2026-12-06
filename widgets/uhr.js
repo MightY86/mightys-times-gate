@@ -126,7 +126,7 @@ export default {
   name: { en: 'Clock', de: 'Uhr' },
   interval: 1000,  // check every second whether the display is still correct; only sent when the image changed
   sendGap: 1000,
-  options: { theme: 'Simple', farbe: '#30c0ff', sekunden: false },
+  options: { theme: 'Cyberpunk', farbe: '#30c0ff', sekunden: false },
   choices: { theme: ['Simple', 'Cyberpunk'] },
   labels: { theme: 'Theme', farbe: { en: 'Color', de: 'Farbe' }, sekunden: { en: 'Seconds', de: 'Sekunden' } },
 
