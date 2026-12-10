@@ -17,7 +17,8 @@ contextBridge.exposeInMainWorld('tg', {
   temps: () => ipcRenderer.invoke('temps'),
   openWidgets: () => ipcRenderer.invoke('openWidgets'),
   lightInit: () => ipcRenderer.invoke('lightInit'),
-  on: (channel: 'widgets' | 'claude' | 'fonts' | 'light', cb: (payload: unknown) => void) => {
+  stationStatus: () => ipcRenderer.invoke('stationStatus'),
+  on: (channel: 'widgets' | 'claude' | 'fonts' | 'light' | 'station' | 'stationTakeover', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },
 });

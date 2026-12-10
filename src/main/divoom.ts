@@ -19,6 +19,9 @@ export class Divoom {
   // Increasing even across app restarts (seconds since 1970), so the device never sees an "old" number.
   private picId = Math.floor(Date.now() / 1000);
 
+  /** Runs before every command, e.g. to wait until the ESP32 station has finished sending. */
+  static beforeCommand: () => Promise<void> = async () => undefined;
+
   constructor(public ip: string, public port = 9000) {}
 
   private async post(body: object, timeoutMs: number): Promise<any> {
@@ -37,7 +40,7 @@ export class Divoom {
 
   /** Commands run strictly one after another – the device can't handle parallel uploads. */
   command(body: object, timeoutMs = 8000): Promise<any> {
-    const run = this.queue.then(() => this.post(body, timeoutMs));
+    const run = this.queue.then(() => Divoom.beforeCommand()).then(() => this.post(body, timeoutMs));
     // Breather after every command: uploads in quick succession have crashed the device.
     this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
     return run;
@@ -96,7 +99,7 @@ async function discoverCloud(): Promise<DivoomDevice[]> {
   return json.DeviceList ?? [];
 }
 
-const PRIVATE = /^(10.|192.168.|172.(1[6-9]|2d|3[01]).)/;
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 
 /** Answers on port 9000 like a Times Gate? */
 async function probe(ip: string): Promise<boolean> {

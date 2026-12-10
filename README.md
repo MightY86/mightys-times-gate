@@ -20,6 +20,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - [Writing your own widgets](#writing-your-own-widgets)
 - [Claude Code integration](#claude-code-integration)
 - [Ambient light](#ambient-light)
+- [ESP32 station (optional)](#esp32-station-optional)
 - [Autostart](#autostart)
 - [Device API (Times Gate 2)](#device-api-times-gate-2)
 - [Project structure](#project-structure)
@@ -35,6 +36,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - GIF and video files (crop region selectable with the mouse, videos can span two screens)
 - Ambient light: color, brightness, effect – optionally following the Claude status
 - Keeps running in the notification area, optional Windows autostart
+- Optional ESP32 station that keeps the screens supplied while the PC is off
 
 ## Requirements
 
@@ -282,6 +284,21 @@ automatic color cycling. On first start the app takes over the device's current 
 With **follows Claude** the light shows the Claude status with its own color per state
 (thinking, reading, coding, waiting, done). Without activity it returns to the fixed color after two minutes.
 
+## ESP32 station (optional)
+
+The screens normally go dark (or freeze) once the PC is off. An ESP32 board on the same network can take over: the
+**station** stores content for every screen and supplies the Times Gate whenever the app is not running. The
+firmware is in [`station/`](station/README.md).
+
+- **PC mode:** the app reports to the station every 15 seconds and keeps talking to the Times Gate itself.
+- **Idle mode:** without word from the app for 60 seconds, or right away when it quits, the station sends its content
+  to the Times Gate. When the app comes back, the station finishes its current command and the app sends all screens again.
+- Enter the station's address (e.g. `timesgate.local`) in the **Station** row. Each screen then gets a **PC off**
+  choice: **last content** (the app uploads what it last showed there, at most every 10 minutes and when quitting) or
+  **leave alone**.
+
+Animations larger than 2 MB stay on the PC; uploads to the station run at about 30 kB/s.
+
 ## Autostart
 
 In the menu of the notification-area icon, **Start with Windows** turns on autostart. The app
@@ -322,6 +339,7 @@ src/main/        main process: device, media server, Claude status, light, tray,
 src/renderer/    interface and widget runtime
 src/preload.ts   bridge between interface and main process
 widgets/         widgets (loaded at runtime)
+station/         firmware of the optional ESP32 station (PlatformIO)
 scripts/         temperature query, Claude hooks, program file
 assets/          app icon
 ```

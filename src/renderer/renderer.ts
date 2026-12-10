@@ -79,6 +79,7 @@ interface Config {
   language?: Lang;
   screens: ScreenConfig[];
   light?: LightConfig;
+  station?: { address: string; idle: ('last' | 'off')[] };
 }
 interface LightConfig {
   on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
@@ -962,7 +963,9 @@ function buildScreens(): void {
   for (let i = 0; i < config.screens.length; i++) {
     const el = document.createElement('section');
     el.className = 'screen';
-    el.innerHTML = `<h3>Screen ${i + 1}</h3><canvas width="${SIZE}" height="${SIZE}"></canvas><select></select><div class="opts"></div><div class="status"></div>`;
+    el.innerHTML = `<h3>Screen ${i + 1}</h3><canvas width="${SIZE}" height="${SIZE}"></canvas><select></select><div class="opts"></div><div class="status"></div>`
+      + `<label class="idle" data-i18n-title="idleTitle" title="${ui('idleTitle')}"><span data-i18n="idleLabel">${ui('idleLabel')}</span>`
+      + `<select><option value="last" data-i18n="idleLast">${ui('idleLast')}</option><option value="off" data-i18n="idleOff">${ui('idleOff')}</option></select></label>`;
     host.append(el);
     const canvas = el.querySelector('canvas')!;
     // Crop: dragging pans, mouse wheel zooms (only if the widget provides slot.crop)
@@ -1008,8 +1011,39 @@ function buildScreens(): void {
       persist();
       startSlot(slot);
     });
+    const idle = el.querySelector<HTMLSelectElement>('.idle select')!;
+    idle.value = config.station?.idle?.[i] ?? 'last';
+    idle.addEventListener('change', () => {
+      const st = config.station ?? (config.station = { address: '', idle: [] });
+      while (st.idle.length < config.screens.length) st.idle.push('last');
+      st.idle[i] = idle.value === 'off' ? 'off' : 'last';
+      persist();
+    });
     slots.push(slot);
   }
+}
+
+/** Station bar: address of the optional ESP32 station; the per-screen idle choice only shows when one is set. */
+function setupStation(): void {
+  const address = $<HTMLInputElement>('stationAddress');
+  const info = $('stationInfo');
+  const showIdle = () => {
+    const on = !!config.station?.address;
+    document.querySelectorAll<HTMLElement>('.idle').forEach((el) => (el.style.display = on ? 'flex' : 'none'));
+    if (!on) info.textContent = '';
+  };
+  address.value = config.station?.address ?? '';
+  showIdle();
+  address.addEventListener('change', () => {
+    const st = config.station ?? (config.station = { address: '', idle: [] });
+    st.address = address.value.trim();
+    persist();
+    showIdle();
+  });
+  api.on('station', (text: string) => { info.textContent = config.station?.address ? text : ''; });
+  // The station supplied the screens while the app was away (e.g. PC asleep): send everything again
+  api.on('stationTakeover', () => { for (const slot of slots) startSlot(slot); });
+  api.stationStatus();
 }
 
 function showClaude(): void {
@@ -1176,6 +1210,7 @@ async function init(): Promise<void> {
   });
 
   setupLight();
+  setupStation();
 
   const pollSys = async () => { sys = await api.sysInfo(); };
   pollSys();

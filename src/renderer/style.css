@@ -37,6 +37,8 @@ input[type=checkbox] { vertical-align: middle; }
 .opts .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opts .hint { font-size: 11px; color: #8a8c95; }
 .screen canvas.crop { cursor: grab; }
+.idle { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: #8a8c95; }
+.idle select { width: 120px; }
 .status { font-size: 11px; color: #8a8c95; min-height: 16px; word-break: break-word; }
 .status.err { color: #ff7b72; }
 

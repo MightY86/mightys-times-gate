@@ -10,6 +10,7 @@ import { discover, Divoom, LCD_COUNT } from './divoom';
 import { text, TextKey } from './i18n';
 import { hooksInstalled, setHooks } from './hooks';
 import { defaultLight, LightConfig, LightController } from './light';
+import { Station, StationConfig } from './station';
 
 /** App files (interface, scripts, icon, bundled widgets): the project folder, or the installation folder. */
 const ROOT = path.join(__dirname, '..', '..');
@@ -78,6 +79,8 @@ interface Config {
   screens: ScreenConfig[];
   /** Ambient light; missing until the app has read the setting from the device once. */
   light?: LightConfig;
+  /** Optional ESP32 station that supplies the device while the PC is off. */
+  station?: StationConfig;
 }
 
 function defaultConfig(): Config {
@@ -185,11 +188,13 @@ function saveConfig(next: Config): void {
   if (languageChanged) {
     updateTrayMenu();
     light.relabel();
+    station.relabel();
   }
   if (divoom.ip !== config.deviceIp || divoom.port !== config.devicePort) {
     divoom = new Divoom(config.deviceIp, config.devicePort);
   }
   light.update();
+  station.update();
 }
 
 function readWidgets(): { id: string; source: string }[] {
@@ -360,6 +365,13 @@ function encodeGif(frames: Uint8Array[], delays: number[], size: number): Buffer
 const tr = (key: TextKey, ...args: (string | number)[]) => text(config.language, key, ...args);
 
 const light = new LightController(() => divoom, () => config.light, (status) => send('light', status), tr);
+const station = new Station(
+  () => config,
+  () => send('stationTakeover', null),
+  (key, arg) => send('station', key ? tr(key as TextKey, arg ?? '') : ''),
+);
+Divoom.beforeCommand = () => station.ready();
+
 const claude = new ClaudeStatusServer((s) => { send('claude', s); light.setClaude(s); }, () => config.language);
 
 /** With --hidden (how autostart launches it) the window stays closed and the app sits only in the notification area. */
@@ -398,9 +410,9 @@ function createWindow(): void {
   win = new BrowserWindow({
     show: !START_HIDDEN,
     width: 1120,
-    height: 780,
+    height: 850,
     minWidth: 1120,
-    minHeight: 780, // the video settings are the tallest column
+    minHeight: 850, // the video settings are the tallest column
     title: APP_NAME,
     icon: ICON_FILE,
     backgroundColor: '#15161a',
@@ -473,10 +485,21 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => win?.show());
-  app.on('before-quit', () => { quitting = true; tempsProc?.kill(); });
+  let handedOver = false;
+  app.on('before-quit', (e) => {
+    quitting = true;
+    tempsProc?.kill();
+    // Hand the screens over to the station before quitting (upload what changed, then /bye)
+    if (!handedOver) {
+      handedOver = true;
+      e.preventDefault();
+      station.finish().catch(() => undefined).finally(() => app.quit());
+    }
+  });
 
   app.whenReady().then(() => {
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
+    ipcMain.handle('stationStatus', () => station.relabel());
     ipcMain.handle('saveConfig', (_e, next: Config) => saveConfig(next));
     // Light setting for the UI; taken from the device the first time
     ipcMain.handle('lightInit', async () => {
@@ -501,6 +524,7 @@ if (!app.requestSingleInstanceLock()) {
       const t = Date.now();
       try {
         await divoom.sendFrame(lcd, jpeg);
+        station.remember(lcd, 'jpg', Buffer.from(jpeg, 'base64'));
         console.log(`[divoom] screen ${lcd + 1} sent (${Date.now() - t} ms)`);
         return { ok: true, ms: Date.now() - t };
       } catch (e: any) {
@@ -540,6 +564,8 @@ if (!app.requestSingleInstanceLock()) {
         const ok = await downloaded;
         fetched.delete(name);
         if (!ok) throw new Error(tr('notFetched'));
+        // The second half of a two-screen video only makes sense together with the first; the station shows single screens
+        if (!syncWith) station.remember(lcd, 'gif', gif);
         await new Promise((r) => setTimeout(r, 2000));
         console.log(`[divoom] screen ${lcd + 1}: animation, ${frames.length} frames, ${Math.round(gif.length / 1024)} kB (${Date.now() - t} ms)`);
         return { ok: true, ms: Date.now() - t, bytes: gif.length, startedAt };
@@ -615,6 +641,7 @@ if (!app.requestSingleInstanceLock()) {
     loadFonts();
     startMediaServer();
     claude.listen(config.claudePort);
+    station.start();
     // Rewrite the shortcut on every start so it stays correct even after the project folder has moved
     if (process.argv.includes('--autostart-on') || autostartEnabled()) setAutostart(true);
     createWindow();
