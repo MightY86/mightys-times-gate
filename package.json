@@ -1,7 +1,7 @@
 {
   "name": "mightys-times-gate",
   "productName": "MightY's Times Gate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Desktop app for the Divoom Times Gate 2: configure its five screens and write your own widgets",
   "license": "MIT",
   "author": "MightY86",
@@ -50,7 +50,10 @@
       "assets/**/*"
     ],
     "extraResources": [
-      { "from": "station/firmware", "to": "station-firmware" }
+      {
+        "from": "station/firmware",
+        "to": "station-firmware"
+      }
     ],
     "win": {
       "target": "nsis",
