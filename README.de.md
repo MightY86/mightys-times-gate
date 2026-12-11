@@ -407,6 +407,13 @@ während die App läuft.
   - **letzter Inhalt** – die App lädt hoch, was sie dort zuletzt gezeigt hat, höchstens alle 10 Minuten und beim Beenden
   - **nicht anfassen**
 
+Was die Station im Idle-Modus an die Times Gate geschickt hat, von der Station zurückgelesen (`/m/<Datei>` und `/render`):
+
+| Claude-Status | Claude-NPC | Feedreader | Uhr | Git-Repo |
+| :-: | :-: | :-: | :-: | :-: |
+| <img width="128" src="docs/idle/1-claude-status.jpg" alt="Claude-Status, letzter Inhalt"> | <img width="128" src="docs/idle/2-claude-npc.gif" alt="Claude-NPC, letzter Inhalt"> | <img width="128" src="docs/idle/3-feed-reader.jpg" alt="Feedreader, live"> | <img width="128" src="docs/idle/4-clock.jpg" alt="Uhr, live"> | <img width="128" src="docs/idle/5-git-repo.jpg" alt="Git-Repo, live"> |
+| letzter Inhalt | letzter Inhalt | live | live | live |
+
 Animationen über 2 MB bleiben auf dem PC; das Hochladen zur Station schafft etwa 30 kB/s. Die Station prüft die
 Zertifikate von HTTPS-Adressen nicht (zu wenig Speicher für einen Zertifikatspeicher), sie liest daher nur öffentliche
 Daten.

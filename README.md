@@ -398,6 +398,13 @@ Unticking **Use an ESP32 station** tells the station to leave all screens alone,
   - **last content** – the app uploads what it last showed there, at most every 10 minutes and when quitting
   - **leave alone**
 
+What the station sent to the Times Gate in idle mode, read back from the station (`/m/<file>` and `/render`):
+
+| Claude Status | Claude NPC | Feed Reader | Clock | Git Repo |
+| :-: | :-: | :-: | :-: | :-: |
+| <img width="128" src="docs/idle/1-claude-status.jpg" alt="Claude Status, last content"> | <img width="128" src="docs/idle/2-claude-npc.gif" alt="Claude NPC, last content"> | <img width="128" src="docs/idle/3-feed-reader.jpg" alt="Feed Reader, live"> | <img width="128" src="docs/idle/4-clock.jpg" alt="Clock, live"> | <img width="128" src="docs/idle/5-git-repo.jpg" alt="Git Repo, live"> |
+| last content | last content | live | live | live |
+
 Animations larger than 2 MB stay on the PC; uploads to the station run at about 30 kB/s. The station does not check
 the certificates of HTTPS addresses (too little memory for a certificate store), so it only reads public data.
 
