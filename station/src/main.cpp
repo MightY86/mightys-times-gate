@@ -15,8 +15,9 @@
 // HTTP (port 80):
 //   GET  /                 control page
 //   GET  /status           state as JSON
-//   GET  /hello?ttl=60&gate=a.b.c.d   heartbeat of the PC app: PC mode for the next ttl seconds.
-//                          gate = address of the Times Gate (optional). Answer: {"mode","was","busy"} -
+//   GET  /hello?ttl=60&gate=a.b.c.d&pic=n   heartbeat of the PC app: PC mode for the next ttl seconds.
+//                          gate = address of the Times Gate, pic = the app's last image number (both optional).
+//                          Answer: {"mode","was","busy"} -
 //                          as long as busy is true, the station is still finishing a command.
 //   GET  /bye              the PC app quits: idle mode right away
 //   GET  /gate?ip=a.b.c.d  set the address of the Times Gate
@@ -24,11 +25,12 @@
 //   GET  /assign?lcd=0..4&f=file   assign a file to a screen (empty f = leave the screen alone)
 //   GET  /resend           supply all screens again
 //   GET  /brightness?v=0..100
-//   POST /upload           upload a file (field "file", .jpg or .gif)
+//   POST /upload           upload a file (field "file", .jpg, .gif or .tgt = live widget from the app)
 //   POST /upload?lcd=0..4  upload and assign to this screen right away; the file that was assigned
 //                          before is deleted
 //   GET  /delete?f=file
 //   GET  /m/<file>         serve a file (fetched by the Times Gate)
+//   GET  /render?f=<file>  the current image of a live widget (.tgt) as JPEG
 //
 // Buttons: right (GPIO35) = supply all screens again (idle mode)
 //          left  (GPIO0)  = cycle brightness, hold 3 s = forget the WiFi settings
@@ -43,6 +45,7 @@
 #include <TFT_eSPI.h>
 #include <time.h>
 #include "mbedtls/base64.h"
+#include "template.h"
 
 static const char* AP_NAME = "TimesGate-Setup";
 static const char* HOST_NAME = "timesgate";
@@ -185,14 +188,57 @@ static String lcdArray(int lcd) {
   return s;
 }
 
+static bool timeKnown() {
+  return time(nullptr) > 1700000000;
+}
+
 static uint32_t nextPicId() {
-  // The number must always increase. With the time from the internet it matches the PC app.
+  // The number must always increase. With the time from the internet it matches the PC app (which counts from
+  // the time as well); without it the last number is kept across restarts.
   time_t now = time(nullptr);
   uint32_t id = picId + 1;
-  if (now > 1700000000 && (uint32_t)now > id) id = (uint32_t)now;
+  if (timeKnown() && (uint32_t)now > id) id = (uint32_t)now;
   picId = id;
-  prefs.putUInt("pic", picId);
+  if (!timeKnown()) prefs.putUInt("pic", picId);
   return id;
+}
+
+// Image of the live widgets (128*128, blue/green/red), created on first use
+static uint8_t* frame = nullptr;
+
+/** Renders a live widget (.tgt) and encodes it as JPEG; the caller frees the result. */
+static uint8_t* renderJpeg(const String& name, size_t& size, String& err) {
+  size = 0;
+  if (!timeKnown()) {
+    err = "no time yet";
+    return nullptr;
+  }
+  if (!frame) frame = (uint8_t*)malloc(TPL_SIZE * TPL_SIZE * 3);
+  uint8_t* out = frame ? (uint8_t*)malloc(MAX_JPEG) : nullptr;
+  if (!out) {
+    err = "out of memory";
+    return nullptr;
+  }
+  if (!renderTemplate("/m/" + name, time(nullptr), frame, err)) {
+    free(out);
+    return nullptr;
+  }
+  size = encodeJpeg(frame, out, MAX_JPEG);
+  if (!size) {
+    err = "JPEG failed";
+    free(out);
+    return nullptr;
+  }
+  return out;
+}
+
+static void appendBase64(String& body, const uint8_t* data, size_t size) {
+  unsigned char out[1028];
+  for (size_t off = 0; off < size; off += 768) {   // multiple of 3: only the last piece gets padding
+    size_t n = min((size_t)768, size - off), olen = 0;
+    mbedtls_base64_encode(out, sizeof(out), &olen, data + off, n);
+    body.concat((const char*)out, olen);
+  }
 }
 
 static void sendSlot(int lcd) {
@@ -212,7 +258,21 @@ static void sendSlot(int lcd) {
     return;
   }
   String body, err;
-  if (name.endsWith(".gif")) {
+  if (name.endsWith(".tgt")) {
+    size_t size;
+    uint8_t* jpeg = renderJpeg(name, size, err);
+    if (!jpeg) {
+      slotMsg[lcd] = err;
+      return;
+    }
+    body.reserve(size * 4 / 3 + 256);
+    body = "{\"Command\":\"Draw/SendHttpGif\",\"LcdArray\":" + lcdArray(lcd) +
+           ",\"PicNum\":1,\"PicWidth\":128,\"PicOffset\":0,\"PicID\":" + String(nextPicId()) +
+           ",\"PicSpeed\":1000,\"PicData\":\"";
+    appendBase64(body, jpeg, size);
+    free(jpeg);
+    body += "\"}";
+  } else if (name.endsWith(".gif")) {
     body = "{\"Command\":\"Device/PlayGif\",\"LcdArray\":" + lcdArray(lcd) + ",\"FileName\":[\"http://" +
            WiFi.localIP().toString() + "/m/" + name + "\"]}";
   } else {
@@ -282,6 +342,7 @@ static String cleanFileName(String name) {
   if (slash >= 0) name = name.substring(slash + 1);
   String ext;
   if (name.endsWith(".gif")) ext = ".gif";
+  else if (name.endsWith(".tgt")) ext = ".tgt";
   else if (name.endsWith(".jpg") || name.endsWith(".jpeg")) ext = ".jpg";
   else return "";
   name = name.substring(0, name.lastIndexOf('.'));
@@ -342,6 +403,8 @@ static void handleGate() {
 
 static void handleHello() {
   if (server.hasArg("gate")) setGate(server.arg("gate"));
+  uint32_t appPic = strtoul(server.arg("pic").c_str(), nullptr, 10);
+  if (appPic > picId) picId = appPic;   // the Times Gate ignores images with a lower number than the last one
   long ttl = server.hasArg("ttl") ? server.arg("ttl").toInt() : 60;
   bool was = pcMode;
   pcMode = true;
@@ -424,7 +487,7 @@ static void handleUploadData() {
     uploadLen = 0;
     uploadName = cleanFileName(up.filename);
     if (!uploadBuf) uploadBuf = (uint8_t*)malloc(UPLOAD_BUF);
-    if (!uploadName.length()) uploadErr = "only .jpg and .gif with a name of letters and digits";
+    if (!uploadName.length()) uploadErr = "only .jpg, .gif and .tgt with a name of letters and digits";
     else if (!uploadBuf) uploadErr = "out of memory";
     else uploadFile = LittleFS.open("/m/_upload.tmp", "w");
     if (!uploadErr.length() && !uploadFile) uploadErr = "storage not writable";
@@ -477,6 +540,18 @@ static void handleUploadDone() {
   uploadName = "";
 }
 
+static void handleRender() {
+  String name = server.arg("f");
+  if (!name.endsWith(".tgt") || name.indexOf('/') >= 0) return sendJson(400, "{\"error\":\"f must be a .tgt file\"}");
+  size_t size;
+  String err;
+  uint8_t* jpeg = renderJpeg(name, size, err);
+  if (!jpeg) return sendJson(500, "{\"error\":\"" + err + "\"}");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "image/jpeg", (const char*)jpeg, size);
+  free(jpeg);
+}
+
 static void handleNotFound() {
   String uri = server.uri();
   if (uri.startsWith("/m/") && uri.indexOf("..") < 0 && LittleFS.exists(uri)) {
@@ -503,7 +578,7 @@ img{width:64px;height:64px;background:#000;border-radius:4px;object-fit:contain}
 <h2>Screens in idle mode</h2><div id="slots"></div>
 <h2>Files <span id="free" class="m"></span></h2><div id="files"></div>
 <div class="row"><input id="f" type="file" accept=".jpg,.jpeg,.gif" multiple><button onclick="up()">Upload</button><span id="us" class="m"></span></div>
-<p class="m">Images: JPEG 128&times;128. Animations: GIF 128&times;128.</p>
+<p class="m">Images: JPEG 128&times;128. Animations: GIF 128&times;128. Live widgets (.tgt) come from the PC app.</p>
 <script>
 let last='';
 async function q(u){try{const r=await fetch(u);const j=await r.json();if(j.error)alert(j.error);else if(j.slots)show(j)}catch(e){top.textContent='Station not reachable'}}
@@ -515,7 +590,7 @@ free.textContent='· '+Math.round(s.free/1024)+' of '+Math.round(s.total/1024)+'
 if(key===last)return;last=key;
 slots.innerHTML=s.slots.map((x,i)=>'<div class="row">Screen '+(i+1)+' <select onchange="q(\'/assign?lcd='+i+'&f=\'+encodeURIComponent(this.value))"><option value="">(leave alone)</option>'+
 s.files.map(f=>'<option'+(f.n===x.f?' selected':'')+'>'+f.n+'</option>').join('')+'</select> <span class="'+(x.msg==='ok'?'ok':'bad')+'">'+x.msg+'</span></div>').join('');
-files.innerHTML=s.files.map(f=>'<div class="row"><img src="/m/'+f.n+'"> '+f.n+' <span class="m">'+Math.round(f.s/1024)+' KB</span> <button onclick="if(confirm(\'Delete?\'))q(\'/delete?f='+f.n+'\')">Delete</button></div>').join('')||'<span class="m">none yet</span>';}
+files.innerHTML=s.files.map(f=>'<div class="row"><img src="'+(f.n.endsWith('.tgt')?'/render?f=':'/m/')+f.n+'"> '+f.n+' <span class="m">'+Math.round(f.s/1024)+' KB</span> <button onclick="if(confirm(\'Delete?\'))q(\'/delete?f='+f.n+'\')">Delete</button></div>').join('')||'<span class="m">none yet</span>';}
 async function up(){for(const file of f.files){us.textContent=file.name+' ...';const d=new FormData();d.append('file',file);
 try{const j=await (await fetch('/upload',{method:'POST',body:d})).json();us.textContent=j.error?file.name+': '+j.error:'done';if(j.error)break}catch(e){us.textContent='Error';break}}
 f.value='';last='';q('/status')}
@@ -606,6 +681,7 @@ void setup() {
   server.on("/resend", handleResend);
   server.on("/brightness", handleBrightness);
   server.on("/delete", handleDelete);
+  server.on("/render", handleRender);
   server.on("/upload", HTTP_POST, handleUploadDone, handleUploadData);
   server.onNotFound(handleNotFound);
   server.begin();
@@ -624,6 +700,13 @@ void loop() {
   handleButtons();
 
   if (pcMode && millis() - pcSeenMs > pcTtlMs) enterIdle("no word from the PC");
+
+  // Live widgets get a new image every minute
+  static time_t lastMinute = 0;
+  if (timeKnown() && time(nullptr) / 60 != lastMinute) {
+    lastMinute = time(nullptr) / 60;
+    for (int i = 0; i < LCD_COUNT; i++) if (slotFile[i].endsWith(".tgt")) pendSlot[i] = true;
+  }
 
   // Work through the jobs from the web server and the buttons one after another.
   // In PC mode the app talks to the Times Gate itself; the jobs wait until idle mode.

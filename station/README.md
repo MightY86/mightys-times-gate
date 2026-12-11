@@ -27,6 +27,9 @@ shown on its display). Holding the left button for 3 seconds forgets the WiFi se
 - **PC mode:** the app calls `/hello` every 15 seconds. The station sends nothing to the Times Gate meanwhile.
 - **Idle mode:** without `/hello` for the time the app asked for (60 s), or after `/bye`, the station supplies every
   screen that has a file assigned. Screens without one are left alone.
+- **Live widgets** (`.tgt` files from the app): building blocks of a widget – background, characters with color and
+  glow, image variants, overlay. The station puts the current image together once a minute, encodes it as JPEG and
+  sends it (format described in `src/template.cpp`). The time comes from the internet (NTP), the time zone from the app.
 - After a restart the station waits 20 seconds for a running app before it supplies anything.
 - It checks the Times Gate every minute and supplies all screens again after the device was off.
 
@@ -38,13 +41,14 @@ Buttons: right = supply all screens again, left = cycle brightness (hold 3 s = f
 | --- | --- |
 | `GET /` | web page |
 | `GET /status` | state as JSON (mode, Times Gate, screens, files, free memory) |
-| `GET /hello?ttl=60&gate=<ip>` | heartbeat of the app: PC mode for `ttl` seconds, optionally sets the Times Gate's address. Answer `{"mode","was","busy"}` |
+| `GET /hello?ttl=60&gate=<ip>&pic=<n>` | heartbeat of the app: PC mode for `ttl` seconds; optionally the Times Gate's address and the app's last image number (the device ignores lower numbers). Answer `{"mode","was","busy"}` |
 | `GET /bye` | the app quits: idle mode right away |
 | `GET /gate?ip=<ip>` | set the Times Gate's address |
 | `GET /scan` | search the local network for the Times Gate |
 | `GET /assign?lcd=0..4&f=<file>` | assign a stored file to a screen (empty `f` = leave the screen alone) |
-| `POST /upload[?lcd=0..4]` | upload a `.jpg` or `.gif` (form field `file`); with `lcd` it is assigned right away and the file assigned before is deleted |
+| `POST /upload[?lcd=0..4]` | upload a `.jpg`, `.gif` or `.tgt` (form field `file`); with `lcd` it is assigned right away and the file assigned before is deleted |
 | `GET /delete?f=<file>` | delete a file |
 | `GET /resend` | supply all screens again |
 | `GET /brightness?v=0..100` | brightness of the Times Gate (sent in idle mode) |
 | `GET /m/<file>` | serve a stored file (used by the Times Gate) |
+| `GET /render?f=<file>.tgt` | the current image of a live widget as JPEG |

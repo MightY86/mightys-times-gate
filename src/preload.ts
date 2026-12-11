@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('tg', {
   openWidgets: () => ipcRenderer.invoke('openWidgets'),
   lightInit: () => ipcRenderer.invoke('lightInit'),
   stationStatus: () => ipcRenderer.invoke('stationStatus'),
+  stationTemplate: (lcd: number, bytes: Uint8Array | null) => ipcRenderer.invoke('stationTemplate', lcd, bytes),
   on: (channel: 'widgets' | 'claude' | 'fonts' | 'light' | 'station' | 'stationTakeover', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },

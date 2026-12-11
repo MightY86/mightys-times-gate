@@ -17,7 +17,7 @@ export interface DivoomDevice {
 export class Divoom {
   private queue: Promise<unknown> = Promise.resolve();
   // Increasing even across app restarts (seconds since 1970), so the device never sees an "old" number.
-  private picId = Math.floor(Date.now() / 1000);
+  picId = Math.floor(Date.now() / 1000);
 
   /** Runs before every command, e.g. to wait until the ESP32 station has finished sending. */
   static beforeCommand: () => Promise<void> = async () => undefined;

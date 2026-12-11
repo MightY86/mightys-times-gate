@@ -266,6 +266,35 @@ export default {
 | `fetchText(url)`, `fetchJson(url)` | Web-Abrufe ohne CORS-Einschränkung, Zeichensatz wird erkannt |
 | `wrap(text, width)` | Text in Zeilen umbrechen |
 
+### Live auf der ESP32-Station
+
+Ein Widget kann sich zusätzlich für die [ESP32-Station](#esp32-station-optional) beschreiben, die es dann weiterlaufen
+lässt, während der PC aus ist. `station(g, ctx)` liefert die Bausteine; die App zeichnet sie mit dem Canvas (gleiche
+Schriften, Kantenglättung und Glow), die Station setzt sie nur noch einmal pro Minute zusammen. `g` ist eine
+Hilfsfläche zum Ausmessen von Text. Ein vollständiges Beispiel ist `widgets/clock.js`.
+
+```js
+station(g, ctx) {
+  return {
+    background(g) { /* alles, was sich nie ändert, auf Schwarz */ },
+    overlay(g) { /* optional, über allem, z. B. Scanlines */ },
+    lists: { weekday: { by: 'weekday', values: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'] } },
+    items: [
+      { x: 64, align: 'center', runs: [
+        { text: '{HH}:{mm}', font: `bold 40px "${ctx.font}"`, color: '#30c0ff', glow: ['#30c0ff', 8], baseline: 'middle', y: 50 },
+      ] },
+      { x: 64, align: 'center', runs: [{ text: '{weekday} {DD}.{MM}.', font: `14px "${ctx.font}"`, color: '#999', baseline: 'top', y: 80 }] },
+    ],
+    sprites: [{ x: 0, y: 100, w: 128, h: 20, by: 'm5', count: 12, draw(g, i) { /* Variante i, an ihrer Stelle gezeichnet */ } }],
+  };
+},
+```
+
+Platzhalter: `{HH}` `{H}` Stunde, `{hh}` Stunde 1–12, `{mm}` Minute, `{DD}` `{D}` Tag, `{MM}` `{M}` Monat, `{YYYY}`,
+`{WW}` Kalenderwoche, dazu die Namen der `lists`. `by` wählt einen Listeneintrag oder eine Sprite-Variante: `weekday`
+(Sonntag = 0), `month`, `ampm`, `hour`, `minute`, `m5` (Minute / 5). Die Station rechnet mit der Zeitzone des PCs
+samt Sommerzeit.
+
 ## Claude-Code-Anbindung
 
 Die App lauscht auf `127.0.0.1:47800`. Claude-Code-Hooks melden dorthin jeden Schritt. Eingeschaltet werden sie über
@@ -298,8 +327,11 @@ Firmware liegt in [`station/`](station/README.md).
   Inhalte an die Times Gate. Meldet sich die App zurück, beendet die Station den laufenden Befehl und die App sendet
   alle Screens neu.
 - In der Zeile **Station** die Adresse eintragen (z. B. `timesgate.local`). Jeder Screen bekommt dann die Auswahl
-  **PC aus**: **letzter Inhalt** (die App lädt hoch, was sie dort zuletzt gezeigt hat – höchstens alle 10 Minuten und
-  beim Beenden) oder **nicht anfassen**.
+  **PC aus**:
+  - **live** – die Station zeichnet das Widget selbst und hält es aktuell, z. B. die Uhr (bei Widgets, die das
+    [unterstützen](#live-auf-der-esp32-station); bisher die Uhr)
+  - **letzter Inhalt** – die App lädt hoch, was sie dort zuletzt gezeigt hat, höchstens alle 10 Minuten und beim Beenden
+  - **nicht anfassen**
 
 Animationen über 2 MB bleiben auf dem PC; das Hochladen zur Station schafft etwa 30 kB/s.
 

@@ -2,30 +2,37 @@
 //
 // While the app runs it reports to the station every 15 s (/hello); the station then stays quiet and the app talks
 // to the Times Gate itself (PC mode). Without a report for 60 s, or after /bye when the app quits, the station takes
-// over (idle mode) and shows what was uploaded to it: for now the last content the app sent to each screen.
+// over (idle mode) and shows what was uploaded for each screen:
+//   live - building blocks of the widget (.tgt, built in the window); the station draws it itself, e.g. the clock
+//   last - the last image or animation the app sent to the screen
+//   off  - nothing, the screen is left alone
 // When the app reports back, the station first finishes its current command; only then does the app send again.
+import crypto from 'node:crypto';
 
-export type IdleContent = 'last' | 'off';
+export type IdleContent = 'live' | 'last' | 'off';
 
 export interface StationConfig {
   /** Host name or IP address of the station, e.g. timesgate.local; empty = no station. */
   address: string;
-  /** Per screen: what the station shows in idle mode. */
-  idle: IdleContent[];
+  /** Per screen: what the station shows in idle mode; empty = live if the widget supports it, otherwise last. */
+  idle: (IdleContent | null)[];
 }
 
+const LCD_COUNT = 5;
 const BEAT_MS = 15000;
 /** The station takes over after this many seconds without a report. */
 const TTL_S = 60;
-/** Upload a changed screen at most this often (the clock changes every minute). */
+/** Upload a changed screen at most this often (most widgets change every minute). */
 const UPLOAD_EVERY_MS = 10 * 60 * 1000;
 /** The station sends JPEGs up to 48 KB; larger GIFs take too long to upload. */
 const MAX_JPEG = 48 * 1024;
 const MAX_GIF = 2 * 1024 * 1024;
 
-interface Snapshot {
-  ext: 'jpg' | 'gif';
+interface Upload {
+  name: string;
   data: Buffer;
+}
+interface Snapshot extends Upload {
   changed: boolean;
   uploadedAt: number;
 }
@@ -38,13 +45,15 @@ export class Station {
   private first?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private snapshots = new Map<number, Snapshot>();
+  private templates = new Map<number, Upload>();
+  /** File assigned to each screen on the station; unknown until /status was read. */
+  private assigned?: string[];
   private uploading = false;
-  private lastIdle: IdleContent[] = [];
   private lastBase = '';
   private state: { key: 'stationPc' | 'stationUnreachable' | 'stationUploading' | ''; arg?: string | number } = { key: '' };
 
   constructor(
-    private config: () => { station?: StationConfig; deviceIp: string },
+    private config: () => { station?: StationConfig; deviceIp: string; picId: number },
     private onTakeover: () => void,
     private onStatus: (key: string, arg?: string | number) => void,
   ) {}
@@ -56,7 +65,9 @@ export class Station {
   }
 
   private idle(lcd: number): IdleContent {
-    return this.config().station?.idle?.[lcd] ?? 'last';
+    const v = this.config().station?.idle?.[lcd];
+    if (v === 'live' || v === 'last' || v === 'off') return v;
+    return this.templates.has(lcd) ? 'live' : 'last';
   }
 
   private setState(key: Station['state']['key'], arg?: string | number): void {
@@ -72,7 +83,6 @@ export class Station {
 
   start(): void {
     this.lastBase = this.base();
-    this.lastIdle = [...(this.config().station?.idle ?? [])];
     this.first = this.beat();
     this.timer = setInterval(() => {
       this.beat();
@@ -88,21 +98,10 @@ export class Station {
       this.lastBase = base;
       this.contacted = false;
       this.busy = false;
-      for (const s of this.snapshots.values()) s.changed = true;
+      this.assigned = undefined;
       this.first = this.beat();
       await this.first;
     }
-    const idle = this.config().station?.idle ?? [];
-    for (let lcd = 0; lcd < 5; lcd++) {
-      const now = idle[lcd] ?? 'last';
-      if (now === (this.lastIdle[lcd] ?? 'last')) continue;
-      if (now === 'off') this.get(this.base(), `/assign?lcd=${lcd}&f=`, 4000).catch(() => undefined);
-      else {
-        const s = this.snapshots.get(lcd);
-        if (s) { s.changed = true; s.uploadedAt = 0; }
-      }
-    }
-    this.lastIdle = [...idle];
     this.uploadDue(false);
   }
 
@@ -120,13 +119,17 @@ export class Station {
     // The station's web server handles one request at a time; the running upload keeps it in PC mode anyway
     if (this.uploading) return;
     try {
-      const q = new URLSearchParams({ ttl: String(TTL_S) });
-      const gate = this.config().deviceIp;
-      if (gate) q.set('gate', gate);
+      const { deviceIp, picId } = this.config();
+      const q = new URLSearchParams({ ttl: String(TTL_S), pic: String(picId) });
+      if (deviceIp) q.set('gate', deviceIp);
       const j = await this.get(base, `/hello?${q}`, 4000);
       const tookOver = j.was === 'idle' && this.contacted;
       this.contacted = true;
       this.busy = !!j.busy;
+      if (!this.assigned) {
+        const s = await this.get(base, '/status', 6000);
+        this.assigned = (s.slots ?? []).map((x: any) => String(x.f ?? ''));
+      }
       if (!this.uploading) this.setState('stationPc');
       if (tookOver) {
         // The station supplied the screens in the meantime (PC was asleep or offline): send everything again
@@ -157,32 +160,61 @@ export class Station {
       return;
     }
     const old = this.snapshots.get(lcd);
-    if (old && old.ext === ext && old.data.equals(data)) return;
-    this.snapshots.set(lcd, { ext, data, changed: true, uploadedAt: old?.uploadedAt ?? 0 });
+    if (old && old.data.equals(data)) return;
+    this.snapshots.set(lcd, { name: `pc${lcd + 1}.${ext}`, data, changed: true, uploadedAt: old?.uploadedAt ?? 0 });
     // The first content of a screen goes up right away, later changes at most every 10 minutes
     if (!old?.uploadedAt) this.uploadDue(false);
   }
 
-  /** Upload changed screens (force: regardless of when they were last uploaded, e.g. when quitting). */
+  /** Building blocks of a live widget from the window (null = the screen isn't shown live). */
+  setTemplate(lcd: number, data: Buffer | null): void {
+    if (!data) {
+      this.templates.delete(lcd);
+      return;
+    }
+    const hash = crypto.createHash('sha1').update(data).digest('hex').slice(0, 8);
+    this.templates.set(lcd, { name: `t${lcd + 1}-${hash}.tgt`, data });
+    this.uploadDue(false);
+  }
+
+  private async upload(base: string, lcd: number, u: Upload): Promise<void> {
+    this.setState('stationUploading', lcd + 1);
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(u.data)]), u.name);
+    const t = Date.now();
+    const res = await fetch(`${base}/upload?lcd=${lcd}`, { method: 'POST', body: form, signal: AbortSignal.timeout(90000) });
+    const j: any = await res.json();
+    if (j.error) throw new Error(j.error);
+    this.assigned![lcd] = u.name;
+    console.log(`[station] screen ${lcd + 1}: ${u.name} uploaded (${Math.round(u.data.length / 1024)} kB, ${Date.now() - t} ms)`);
+  }
+
+  /** Bring the station up to date (force: also changed last images that were uploaded recently, e.g. when quitting). */
   private async uploadDue(force: boolean): Promise<void> {
     const base = this.base();
-    if (!base || this.uploading || !this.contacted) return;
+    if (!base || this.uploading || !this.contacted || !this.assigned) return;
     this.uploading = true;
     try {
-      for (const [lcd, s] of [...this.snapshots].sort((a, b) => a[0] - b[0])) {
-        if (!s.changed || this.idle(lcd) !== 'last') continue;
-        if (!force && Date.now() - s.uploadedAt < UPLOAD_EVERY_MS) continue;
-        this.setState('stationUploading', lcd + 1);
-        const data = s.data;
-        const form = new FormData();
-        form.append('file', new Blob([new Uint8Array(data)]), `pc${lcd + 1}.${s.ext}`);
-        const t = Date.now();
-        const res = await fetch(`${base}/upload?lcd=${lcd}`, { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
-        const j: any = await res.json();
-        if (j.error) throw new Error(j.error);
-        console.log(`[station] screen ${lcd + 1} uploaded (${Math.round(data.length / 1024)} kB, ${Date.now() - t} ms)`);
-        s.uploadedAt = Date.now();
-        if (s.data === data) s.changed = false;
+      for (let lcd = 0; lcd < LCD_COUNT; lcd++) {
+        const mode = this.idle(lcd);
+        if (mode === 'off') {
+          if (this.assigned[lcd]) {
+            await this.get(base, `/assign?lcd=${lcd}&f=`, 4000);
+            this.assigned[lcd] = '';
+          }
+        } else if (mode === 'live') {
+          const t = this.templates.get(lcd);
+          if (t && this.assigned[lcd] !== t.name) await this.upload(base, lcd, t);
+        } else {
+          const s = this.snapshots.get(lcd);
+          if (!s) continue;
+          const switched = this.assigned[lcd] !== s.name;
+          if (!switched && (!s.changed || (!force && Date.now() - s.uploadedAt < UPLOAD_EVERY_MS))) continue;
+          const data = s.data;
+          await this.upload(base, lcd, s);
+          s.uploadedAt = Date.now();
+          if (s.data === data) s.changed = false;
+        }
       }
       this.setState('stationPc');
     } catch (e: any) {

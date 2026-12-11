@@ -263,6 +263,34 @@ export default {
 | `fetchText(url)`, `fetchJson(url)` | web requests without CORS restrictions, character set is detected |
 | `wrap(text, width)` | wrap text into lines |
 
+### Live on the ESP32 station
+
+A widget can additionally describe itself for the [ESP32 station](#esp32-station-optional), which then keeps it
+running while the PC is off. `station(g, ctx)` returns the building blocks; the app draws them with the canvas
+(same fonts, antialiasing and glow) and the station only puts them together once a minute. `g` is a scratch canvas
+for measuring text. See `widgets/clock.js` for a complete example.
+
+```js
+station(g, ctx) {
+  return {
+    background(g) { /* everything that never changes, drawn on black */ },
+    overlay(g) { /* optional, drawn over everything, e.g. scanlines */ },
+    lists: { weekday: { by: 'weekday', values: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] } },
+    items: [
+      { x: 64, align: 'center', runs: [
+        { text: '{HH}:{mm}', font: `bold 40px "${ctx.font}"`, color: '#30c0ff', glow: ['#30c0ff', 8], baseline: 'middle', y: 50 },
+      ] },
+      { x: 64, align: 'center', runs: [{ text: '{weekday} {DD}.{MM}.', font: `14px "${ctx.font}"`, color: '#999', baseline: 'top', y: 80 }] },
+    ],
+    sprites: [{ x: 0, y: 100, w: 128, h: 20, by: 'm5', count: 12, draw(g, i) { /* variant i, drawn at its place */ } }],
+  };
+},
+```
+
+Placeholders: `{HH}` `{H}` hour, `{hh}` hour 1–12, `{mm}` minute, `{DD}` `{D}` day, `{MM}` `{M}` month, `{YYYY}`,
+`{WW}` calendar week, plus the names of `lists`. `by` picks a list entry or sprite variant: `weekday` (Sunday = 0),
+`month`, `ampm`, `hour`, `minute`, `m5` (minute / 5). The station uses the PC's time zone including daylight saving time.
+
 ## Claude Code integration
 
 The app listens on `127.0.0.1:47800`. Claude Code hooks report every step there. Turn them on with
@@ -294,8 +322,11 @@ firmware is in [`station/`](station/README.md).
 - **Idle mode:** without word from the app for 60 seconds, or right away when it quits, the station sends its content
   to the Times Gate. When the app comes back, the station finishes its current command and the app sends all screens again.
 - Enter the station's address (e.g. `timesgate.local`) in the **Station** row. Each screen then gets a **PC off**
-  choice: **last content** (the app uploads what it last showed there, at most every 10 minutes and when quitting) or
-  **leave alone**.
+  choice:
+  - **live** – the station draws the widget itself and keeps it current, e.g. the clock (for widgets that
+    [support it](#live-on-the-esp32-station); currently the clock)
+  - **last content** – the app uploads what it last showed there, at most every 10 minutes and when quitting
+  - **leave alone**
 
 Animations larger than 2 MB stay on the PC; uploads to the station run at about 30 kB/s.
 

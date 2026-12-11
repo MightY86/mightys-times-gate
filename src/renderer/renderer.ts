@@ -38,6 +38,8 @@ interface WidgetModule {
    * Each frame is center-cropped to 128x128; frame count and speed come from the file.
    */
   gifs?: Record<string, string>;
+  /** Building blocks for the ESP32 station, which then draws the widget itself while the PC is off (see template.ts). */
+  station?(g: CanvasRenderingContext2D, ctx: WidgetContext): StationTemplate;
 }
 
 interface WidgetContext {
@@ -79,15 +81,19 @@ interface Config {
   language?: Lang;
   screens: ScreenConfig[];
   light?: LightConfig;
-  station?: { address: string; idle: ('last' | 'off')[] };
+  station?: { address: string; idle: (IdleContent | null)[] };
 }
 interface LightConfig {
   on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
   followClaude: boolean; colors: Record<string, string>; idleAfter: number;
 }
 
+/** What the station shows on a screen while the PC is off. */
+type IdleContent = 'live' | 'last' | 'off';
+
 interface Slot {
   index: number;
+  idleSelect: HTMLSelectElement;
   canvas: HTMLCanvasElement;
   g: CanvasRenderingContext2D;
   select: HTMLSelectElement;
@@ -173,6 +179,42 @@ function tr(text: Localized | undefined): string {
 
 function persist(): void {
   api.saveConfig(config);
+  scheduleTemplates();
+}
+
+/** Default for the station: draw the widget live if it can, otherwise keep its last image. */
+function idleOf(slot: Slot): IdleContent {
+  const v = config.station?.idle?.[slot.index];
+  if (v === 'off' || v === 'last') return v;
+  return slot.mod?.station ? 'live' : 'last';
+}
+
+/** After the widget changed: offer "live" only if it supports it. */
+function syncIdle(slot: Slot): void {
+  const live = slot.idleSelect.querySelector<HTMLOptionElement>('option[value=live]')!;
+  live.disabled = !slot.mod?.station;
+  slot.idleSelect.value = idleOf(slot);
+}
+
+let templateTimer = 0;
+/** Build the station's building blocks of all screens shown live (the main process only uploads changed ones). */
+function scheduleTemplates(): void {
+  clearTimeout(templateTimer);
+  templateTimer = window.setTimeout(() => {
+    if (!config.station?.address) return;
+    for (const slot of slots) {
+      let bytes: Uint8Array | null = null;
+      if (slot.mod?.station && idleOf(slot) === 'live') {
+        try {
+          const g = canvas2d(SIZE, SIZE);
+          bytes = buildStationTemplate(slot.mod.station(g, makeContext(slot, g)));
+        } catch (e: any) {
+          console.error(`Screen ${slot.index + 1}: station building blocks failed: ${e.message ?? e}`);
+        }
+      }
+      api.stationTemplate(slot.index, bytes);
+    }
+  }, 2000);
 }
 
 function setStatus(slot: Slot, text: string, err = false): void {
@@ -586,6 +628,7 @@ function startSlot(slot: Slot): void {
   const id = config.screens[slot.index].widget;
   slot.mod = id ? modules.get(id) ?? null : null;
   buildOptions(slot);
+  syncIdle(slot);
   slot.g.fillStyle = '#000';
   slot.g.fillRect(0, 0, SIZE, SIZE);
   if (id === IMAGE_ID) {
@@ -965,7 +1008,7 @@ function buildScreens(): void {
     el.className = 'screen';
     el.innerHTML = `<h3>Screen ${i + 1}</h3><canvas width="${SIZE}" height="${SIZE}"></canvas><select></select><div class="opts"></div><div class="status"></div>`
       + `<label class="idle" data-i18n-title="idleTitle" title="${ui('idleTitle')}"><span data-i18n="idleLabel">${ui('idleLabel')}</span>`
-      + `<select><option value="last" data-i18n="idleLast">${ui('idleLast')}</option><option value="off" data-i18n="idleOff">${ui('idleOff')}</option></select></label>`;
+      + `<select><option value="live" data-i18n="idleLive" data-i18n-title="idleLiveTitle" title="${ui('idleLiveTitle')}">${ui('idleLive')}</option><option value="last" data-i18n="idleLast">${ui('idleLast')}</option><option value="off" data-i18n="idleOff">${ui('idleOff')}</option></select></label>`;
     host.append(el);
     const canvas = el.querySelector('canvas')!;
     // Crop: dragging pans, mouse wheel zooms (only if the widget provides slot.crop)
@@ -994,6 +1037,7 @@ function buildScreens(): void {
       select: el.querySelector('select')!,
       optsEl: el.querySelector('.opts')!,
       statusEl: el.querySelector('.status')!,
+      idleSelect: el.querySelector<HTMLSelectElement>('.idle select')!,
       mod: null, state: {}, gen: 0, timer: 0, sentHash: -1, pending: null, sending: false, lastSendAt: 0, gapTimer: 0,
     };
     slot.select.addEventListener('change', () => {
@@ -1008,15 +1052,15 @@ function buildScreens(): void {
         setTimeout(() => { fillSelect(slots[i + 1]); startSlot(slots[i + 1]); });
       }
       config.screens[i] = { widget: slot.select.value || null, font: config.screens[i].font, options: {} };
+      // A new widget gets the station's default again (live if it can), unless the screen is left alone
+      if (config.station?.idle?.[i] && config.station.idle[i] !== 'off') config.station.idle[i] = null;
       persist();
       startSlot(slot);
     });
-    const idle = el.querySelector<HTMLSelectElement>('.idle select')!;
-    idle.value = config.station?.idle?.[i] ?? 'last';
-    idle.addEventListener('change', () => {
+    slot.idleSelect.addEventListener('change', () => {
       const st = config.station ?? (config.station = { address: '', idle: [] });
-      while (st.idle.length < config.screens.length) st.idle.push('last');
-      st.idle[i] = idle.value === 'off' ? 'off' : 'last';
+      while (st.idle.length < config.screens.length) st.idle.push(null);
+      st.idle[i] = slot.idleSelect.value as IdleContent;
       persist();
     });
     slots.push(slot);
@@ -1211,6 +1255,7 @@ async function init(): Promise<void> {
 
   setupLight();
   setupStation();
+  scheduleTemplates();
 
   const pollSys = async () => { sys = await api.sysInfo(); };
   pollSys();

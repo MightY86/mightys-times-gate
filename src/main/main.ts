@@ -366,7 +366,7 @@ const tr = (key: TextKey, ...args: (string | number)[]) => text(config.language,
 
 const light = new LightController(() => divoom, () => config.light, (status) => send('light', status), tr);
 const station = new Station(
-  () => config,
+  () => ({ ...config, picId: divoom.picId }),
   () => send('stationTakeover', null),
   (key, arg) => send('station', key ? tr(key as TextKey, arg ?? '') : ''),
 );
@@ -500,6 +500,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
     ipcMain.handle('stationStatus', () => station.relabel());
+    ipcMain.handle('stationTemplate', (_e, lcd: number, bytes: Uint8Array | null) => station.setTemplate(lcd, bytes ? Buffer.from(bytes) : null));
     ipcMain.handle('saveConfig', (_e, next: Config) => saveConfig(next));
     // Light setting for the UI; taken from the device the first time
     ipcMain.handle('lightInit', async () => {
