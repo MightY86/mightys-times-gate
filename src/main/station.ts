@@ -12,6 +12,8 @@ import crypto from 'node:crypto';
 export type IdleContent = 'live' | 'last' | 'off';
 
 export interface StationConfig {
+  /** Brightness of the station's own display (T-Display), 0–100. */
+  display?: number;
   /** The station is used at all (opt-in; older configurations: used when an address is set). */
   enabled?: boolean;
   /** Host name or IP address of the station, e.g. timesgate.local; empty = no station. */
@@ -58,7 +60,35 @@ export class Station {
     private config: () => { station?: StationConfig; deviceIp: string; picId: number },
     private onTakeover: () => void,
     private onStatus: (key: string, arg?: string | number) => void,
+    /** Night mode, ambient light, time zone, brightness: the station acts like the app while the PC is off. */
+    private settings: () => object,
   ) {}
+
+  /** Sends the settings when the station has a different version (changed in the app, or a new station). */
+  private async syncSettings(base: string, version: string): Promise<void> {
+    const body = this.settings();
+    const v = crypto.createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 8);
+    this.stationCfg = version;
+    if (version === v) return;
+    const res = await fetch(`${base}/settings`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v, ...body }), signal: AbortSignal.timeout(6000),
+    });
+    const j: any = await res.json();
+    if (j.v === v) {
+      this.stationCfg = v;
+      console.log(`[station] settings sent (${v})`);
+    }
+  }
+
+  /** Settings version the station reported last (undefined = not known yet). */
+  private stationCfg?: string;
+
+  /** Settings changed in the app: send them now instead of with the next heartbeat (e.g. display brightness). */
+  pushSettings(): void {
+    const base = this.base();
+    if (!base || this.stationCfg === undefined || this.uploading) return;
+    this.syncSettings(base, this.stationCfg).catch(() => undefined);   // otherwise the next heartbeat sends them
+  }
 
   private base(): string {
     const st = this.config().station;
@@ -149,6 +179,7 @@ export class Station {
       const tookOver = j.was === 'idle' && this.contacted;
       this.contacted = true;
       this.busy = !!j.busy;
+      if (j.cfg !== undefined) await this.syncSettings(base, String(j.cfg));
       if (!this.assigned) {
         const s = await this.get(base, '/status', 6000);
         this.assigned = (s.slots ?? []).map((x: any) => String(x.f ?? ''));

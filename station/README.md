@@ -27,9 +27,10 @@ pio run -e tdisplay -t upload --upload-port COM4
 ```
 
 Replace `COM4` with the board's port (`-e esp32` for boards without a display; the 4 MB layout then). On first
-start without saved WiFi the board opens the WiFi network **TimesGate-Setup**: connect to it and choose your WiFi.
+start without saved WiFi the board opens the WiFi network **TimesGate-Setup**: connect to it and choose your WiFi,
+or hold the BOOT button for 3 seconds and press the router's WPS button.
 Afterwards the board is reachable as `http://timesgate.local/` (or by its IP address). Holding the BOOT button (left
-on the T-Display) for 3 seconds forgets the WiFi settings.
+on the T-Display) for 8 seconds forgets the WiFi settings.
 
 `npm run station:firmware` in the repository builds both firmwares and puts them with the partition tables into
 `station/firmware/`, which the app's installer uses (`npm run dist` does this before packaging).
@@ -42,7 +43,8 @@ At 115200 baud, one command per line (used by the app's installer):
 | --- | --- |
 | `?` | `TGS {"fw","board","wifi","ssid","ip"}` |
 | `SCAN` | `TGS-NETS ["network", …]` |
-| `WIFI {"ssid":"…","pass":"…"}` | `TGS-WIFI {"ok","ip"}` – connects and keeps the settings |
+| `WIFI {"ssid":"…","pass":"…"}` | `TGS-WIFI {"ok","ip","ssid"}` – connects and keeps the settings |
+| `WPS` | `TGS-WIFI {"ok","ip","ssid"}` – WPS push button: waits up to 2 minutes for the router's WPS button, keeps the settings; without an answer it returns to the previous network |
 
 ## How it works
 
@@ -57,19 +59,27 @@ At 115200 baud, one command per line (used by the app's installer):
   Data sources in the file (RSS/Atom feeds, JSON such as the GitHub API, reachability of a website) are fetched by
   the station itself in idle mode, one at a time between two images. HTTPS certificates are not checked.
   Feeds can page: a new image every few seconds.
+- **Settings from the app** (`POST /settings`): night mode with its time spans per weekday, ambient light with the
+  agent colors, time zone, brightness of the screens and of the station's display. Kept in `/settings.json`.
+- **Night mode** (idle mode): screens off or dimmed and the light off at the set times; nothing is sent meanwhile,
+  everything again at the end. The station's own display goes dark (or dims) as well.
+- **Ambient light** (idle mode): the app's fixed light, or the color of the agent state reported with `/mood`.
 - After a restart the station waits 20 seconds for a running app before it supplies anything.
 - It checks the Times Gate every minute and supplies all screens again after the device was off.
 
-Buttons on the T-Display: right = supply all screens again, left = cycle brightness (hold 3 s = forget WiFi).
-Other boards: BOOT = supply all screens again (hold 3 s = forget WiFi).
+Buttons on the T-Display: right = supply all screens again; left short = brightness of the Times Gate's screens,
+left long (1 s) = brightness of the station's display (100 → 50 → 20 → 5 → off), hold 8 s = forget WiFi.
+Other boards: BOOT = supply all screens again (hold 8 s = forget WiFi).
 
 ## HTTP API (port 80)
 
 | Request | Purpose |
 | --- | --- |
 | `GET /` | web page |
-| `GET /status` | state as JSON (mode, firmware version and board, Times Gate, screens, data sources of live widgets, files, free memory) |
-| `GET /hello?ttl=60&gate=<ip>&pic=<n>` | heartbeat of the app: PC mode for `ttl` seconds; optionally the Times Gate's address and the app's last image number (the device ignores lower numbers). Answer `{"mode","was","busy"}` |
+| `GET /status` | state as JSON (mode, firmware version and board, settings version, night, agent mood, display brightness, Times Gate, screens, data sources of live widgets, files, free memory) |
+| `POST /settings` | settings from the app as JSON: `{v, bright, display, night: {on, rules: [{d, f, t}], screens, dim, light}, light: {…}, tz}` (`d` = weekdays as bits, bit 0 = Sunday; `f`/`t` = minutes since midnight) |
+| `GET /mood?m=<state>` | agent state for the ambient light: `thinking`, `reading`, `coding`, `waiting`, `done`, empty = none |
+| `GET /hello?ttl=60&gate=<ip>&pic=<n>` | heartbeat of the app: PC mode for `ttl` seconds; optionally the Times Gate's address and the app's last image number (the device ignores lower numbers). Answer `{"mode","was","busy","cfg"}` (`cfg` = version of the settings the station has) |
 | `GET /bye` | the app quits: idle mode right away |
 | `GET /gate?ip=<ip>` | set the Times Gate's address |
 | `GET /scan` | search the local network for the Times Gate |

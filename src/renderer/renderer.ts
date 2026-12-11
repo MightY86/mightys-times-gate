@@ -83,7 +83,13 @@ interface Config {
   language?: Lang;
   screens: ScreenConfig[];
   light?: LightConfig;
-  station?: { enabled?: boolean; address: string; idle: (IdleContent | null)[] };
+  station?: { enabled?: boolean; address: string; idle: (IdleContent | null)[]; display?: number };
+  night?: NightConfig;
+}
+interface NightConfig {
+  enabled: boolean; rules: { days: number[]; from: string; to: string }[]; screens: 'off' | 'dim'; dim: number; light: boolean;
+  /** Older configurations: one span for every day. */
+  from?: string; to?: string;
 }
 interface LightConfig {
   on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
@@ -271,6 +277,7 @@ function buildOptions(slot: Slot): void {
     const o = config.screens[slot.index].options;
     const button = document.createElement('button');
     button.textContent = ui('pickImage');
+    button.title = ui('pickImageTitle');
     button.addEventListener('click', async () => {
       const picked = await api.pickFile(ui('filterImage'), ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif']);
       if (!picked) return;
@@ -293,6 +300,7 @@ function buildOptions(slot: Slot): void {
     const file = String(config.screens[slot.index].options.file ?? '');
     const button = document.createElement('button');
     button.textContent = ui('pickGif');
+    button.title = ui('pickGifTitle');
     button.addEventListener('click', async () => {
       const picked = await api.pickFile('GIF', ['gif']);
       if (!picked) return;
@@ -331,6 +339,7 @@ function buildOptions(slot: Slot): void {
     if (slot.mod?.pick?.[key] === 'folder') {
       const button = document.createElement('button');
       button.textContent = ui('pickFolder');
+      button.title = ui('pickFolderTitle');
       button.addEventListener('click', async () => {
         const picked = await api.pickFolder();
         if (!picked) return;
@@ -732,6 +741,7 @@ function buildVideoOptions(slot: Slot): void {
 
   const pick = document.createElement('button');
   pick.textContent = ui('pickVideo');
+  pick.title = ui('pickVideoTitle');
   pick.addEventListener('click', async () => {
     const picked = await api.pickFile(ui('filterVideo'), ['mp4', 'webm', 'mov', 'm4v', 'mkv']);
     if (!picked) return;
@@ -1097,6 +1107,12 @@ function setupStation(): void {
     if (!idle) info.textContent = '';
   };
   const station = () => config.station ?? (config.station = { enabled: false, address: '', idle: [] });
+  const display = $<HTMLInputElement>('stationDisplay');
+  display.value = String(config.station?.display ?? 100);
+  display.addEventListener('change', () => {
+    station().display = Number(display.value);
+    persist();
+  });
   use.checked = stationOn();
   address.value = config.station?.address ?? '';
   showStation();
@@ -1123,6 +1139,112 @@ function setupStation(): void {
   // The station supplied the screens while the app was away (e.g. PC asleep): send everything again
   api.on('stationTakeover', () => { for (const slot of slots) startSlot(slot); });
   api.stationStatus();
+}
+
+/** Night window: time spans per weekday, what happens to the screens and the light; applied by the main process and the station. */
+function setupNight(): void {
+  const night = (): NightConfig => {
+    const n = config.night ?? (config.night = { enabled: false, rules: [], screens: 'off', dim: 10, light: true });
+    // Older configurations: one span for every day
+    if (!Array.isArray(n.rules)) {
+      n.rules = n.from && n.to ? [{ days: [0, 1, 2, 3, 4, 5, 6], from: n.from, to: n.to }] : [];
+      delete n.from;
+      delete n.to;
+    }
+    if (!n.rules.length) n.rules.push({ days: [0, 1, 2, 3, 4, 5, 6], from: '23:00', to: '07:00' });
+    return n;
+  };
+  const on = $<HTMLInputElement>('nightOn');
+  const rules = $('nightRules');
+  const screens = $<HTMLSelectElement>('nightScreens');
+  const dim = $<HTMLInputElement>('nightDim');
+  const lightOff = $<HTMLInputElement>('nightLight');
+  const info = $('nightInfo');
+  const n = night();
+  on.checked = n.enabled;
+  screens.value = n.screens;
+  dim.value = String(n.dim);
+  lightOff.checked = n.light;
+  const show = () => {
+    $('nightDimLabel').style.display = screens.value === 'dim' ? '' : 'none';
+    $('nightDialog').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('.form input, .form select, .form button')
+      .forEach((el) => { if (el !== on) el.disabled = !on.checked; });
+  };
+  // Monday first; days as numbers 0 = Sunday … 6 = Saturday
+  const ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const draw = () => {
+    rules.innerHTML = '';
+    const names = ui('nightDays').split(' ');
+    night().rules.forEach((r, i) => {
+      const row = document.createElement('div');
+      row.className = 'rule';
+      const days = document.createElement('span');
+      days.className = 'days';
+      ORDER.forEach((d, k) => {
+        const lab = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = r.days.includes(d);
+        box.addEventListener('change', () => {
+          r.days = ORDER.filter((x) => (x === d ? box.checked : r.days.includes(x)));
+          persist();
+        });
+        const name = document.createElement('span');
+        name.textContent = names[k];
+        lab.append(box, name);
+        days.append(lab);
+      });
+      const time = (key: 'from' | 'to') => {
+        const lab = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'time';
+        input.value = r[key];
+        input.addEventListener('change', () => {
+          if (input.value) r[key] = input.value;
+          persist();
+        });
+        lab.append(`${ui(key === 'from' ? 'nightFrom' : 'nightTo')} `, input);
+        return lab;
+      };
+      const remove = document.createElement('button');
+      remove.textContent = '×';
+      remove.title = ui('nightRemove');
+      remove.addEventListener('click', () => {
+        night().rules.splice(i, 1);
+        persist();
+        draw();
+      });
+      row.append(days, time('from'), time('to'), remove);
+      rules.append(row);
+    });
+    show();
+  };
+  draw();
+  $('nightAdd').addEventListener('click', () => {
+    night().rules.push({ days: [6, 0], from: '00:00', to: '08:00' });
+    persist();
+    draw();
+  });
+  const save = () => {
+    Object.assign(night(), { enabled: on.checked, screens: screens.value as 'off' | 'dim', dim: Number(dim.value), light: lightOff.checked });
+    show();
+    persist();
+  };
+  for (const el of [on, screens, dim, lightOff]) el.addEventListener('change', save);
+  (window as any).redrawNight = draw;   // texts of the weekdays after a language change
+  const status = (s: { active: boolean; until: string }) => { info.textContent = s.active ? ui('nightActive', s.until) : ''; };
+  api.on('night', status);
+  api.nightStatus().then(status);
+  // Night mode is over: send everything again (the screens were off)
+  api.on('resendAll', () => { for (const slot of slots) startSlot(slot); });
+}
+
+/** Settings windows (light, night, station): opened from the header, closed with their button or Esc. */
+function setupDialogs(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
+    b.addEventListener('click', () => $<HTMLDialogElement>(b.dataset.open!).showModal()));
+  document.querySelectorAll<HTMLButtonElement>('dialog.settings .close').forEach((b) =>
+    b.addEventListener('click', () => b.closest('dialog')!.close()));
 }
 
 function showClaude(): void {
@@ -1182,7 +1304,7 @@ async function setupLight(): Promise<void> {
     lab.append(text, input);
     moods.append(lab);
   }
-  const showMoods = () => { moods.style.display = l.followClaude ? 'flex' : 'none'; };
+  const showMoods = () => { moods.style.display = l.followClaude ? 'grid' : 'none'; };
   showMoods();
   on.addEventListener('change', () => { l.on = on.checked; persist(); });
   color.addEventListener('input', () => { l.color = color.value; persist(); });
@@ -1214,6 +1336,7 @@ async function init(): Promise<void> {
     uiLang = lang();
     persist();
     applyStaticTexts();
+    (window as any).redrawNight?.();
     showClaude();
     for (const slot of slots) { fillSelect(slot); startSlot(slot); }
   });
@@ -1288,7 +1411,9 @@ async function init(): Promise<void> {
     }
   });
 
+  setupDialogs();
   setupLight();
+  setupNight();
   setupStation();
   scheduleTemplates();
   // Widgets whose data was still loading get their building blocks as soon as it is there;

@@ -21,6 +21,8 @@ export class Divoom {
 
   /** Runs before every command, e.g. to wait until the ESP32 station has finished sending. */
   static beforeCommand: () => Promise<void> = async () => undefined;
+  /** Images are not sent right now (night mode, screens off): checked just before each image leaves the queue. */
+  static drawPaused: () => boolean = () => false;
 
   constructor(public ip: string, public port = 9000) {}
 
@@ -39,8 +41,10 @@ export class Divoom {
   }
 
   /** Commands run strictly one after another – the device can't handle parallel uploads. */
-  command(body: object, timeoutMs = 8000): Promise<any> {
-    const run = this.queue.then(() => Divoom.beforeCommand()).then(() => this.post(body, timeoutMs));
+  command(body: object, timeoutMs = 8000, draw = false): Promise<any> {
+    const run = this.queue
+      .then(() => Divoom.beforeCommand())
+      .then(() => (draw && Divoom.drawPaused() ? { skipped: true } : this.post(body, timeoutMs)));
     // Breather after every command: uploads in quick succession have crashed the device.
     this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
     return run;
@@ -61,13 +65,14 @@ export class Divoom {
         PicData: jpegBase64,
       },
       25000,
+      true,
     );
   }
 
   /** The device fetches an (animated) GIF from the URL itself and plays it in a loop. */
   playGif(lcd: number, url: string): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
-    return this.command({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000);
+    return this.command({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000, true);
   }
 
   setBrightness(value: number): Promise<any> {
@@ -82,6 +87,11 @@ export class Divoom {
   /** Set the ambient light – the device always expects the complete setting (same fields as getRGBInfo). */
   setRGBInfo(info: object): Promise<any> {
     return this.command({ Command: 'Channel/SetRGBInfo', ...info }, 4000);
+  }
+
+  /** Switch the five screens on or off (the content stays). */
+  setScreen(on: boolean): Promise<any> {
+    return this.command({ Command: 'Channel/OnOffScreen', OnOff: on ? 1 : 0 }, 4000);
   }
 
   ping(): Promise<any> {

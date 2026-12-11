@@ -115,7 +115,9 @@ function setupInstaller(): void {
   let flash = true;
   let busy = false;
   let lines: SerialLines | undefined;
-  let wifiChosen: ((v: { ssid: string; pass: string } | null) => void) | undefined;
+  let wifiChosen: ((v: { ssid: string; pass: string } | { wps: true } | null) => void) | undefined;
+  let pcSaved: string[] = [];
+  const fromPc = $<HTMLButtonElement>('instFromPc');
 
   const say = (text: string) => {
     log.textContent += text + '\n';
@@ -143,6 +145,23 @@ function setupInstaller(): void {
     wifiRow.hidden = true;
     wifiChosen?.({ ssid: ssid.value, pass: pass.value });
   });
+  // Network saved on this PC: take its password from Windows (Windows asks for administrator rights)
+  const showFromPc = () => { fromPc.hidden = !pcSaved.includes(ssid.value); };
+  ssid.addEventListener('change', showFromPc);
+  fromPc.addEventListener('click', async () => {
+    fromPc.disabled = true;
+    say(ui('instFromPcAsk'));
+    const res: { pass?: string; error?: string } = await api.pcPassword(ssid.value);
+    fromPc.disabled = false;
+    if (res.pass === undefined) return say(ui('instFromPcFailed'));
+    pass.value = res.pass;
+    $('instWifiOk').click();
+  });
+  // WPS: the router hands over network and password when its WPS button is pressed
+  $('instWps').addEventListener('click', () => {
+    wifiRow.hidden = true;
+    wifiChosen?.({ wps: true });
+  });
 
   const open = (install: boolean) => {
     flash = install;
@@ -153,6 +172,7 @@ function setupInstaller(): void {
     board.add(new Option(ui('instBoardTdisplay'), 'tdisplay'));
     board.add(new Option(ui('instBoardEsp32'), 'esp32'));
     start.textContent = ui(install ? 'instStart' : 'instStartWifi');
+    start.title = ui(install ? 'instStartTitle' : 'instStartWifiTitle');
     start.disabled = false;
     log.textContent = '';
     progress.hidden = true;
@@ -257,7 +277,7 @@ function setupInstaller(): void {
     lines = new SerialLines(port);
     lines.start();
     say(ui('instWaiting'));
-    const info = await lines.answer('TGS', fw ? 150000 : 20000, { line: '?', everyMs: 2000 });
+    const info = await lines.answer('TGS', fw ? 150000 : 45000, { line: '?', everyMs: 2000 });
     if (!info) return say(ui('instNoAnswer'));
     say(ui('instFound', info.fw, info.board));
     if (info.wifi && fw) return done(info.ssid, info.ip);
@@ -267,14 +287,26 @@ function setupInstaller(): void {
       const nets: string[] = (await lines.answer('TGS-NETS', 20000, { line: 'SCAN', everyMs: 20000 })) ?? [];
       ssid.innerHTML = '';
       for (const n of nets) ssid.add(new Option(n, n));
+      const pc: { current: string; saved: string[] } = await api.pcNetworks().catch(() => ({ current: '', saved: [] }));
+      pcSaved = pc.saved;
       if (info.ssid && nets.includes(info.ssid)) ssid.value = info.ssid;
+      else if (pc.current && nets.includes(pc.current)) ssid.value = pc.current;
+      else { const known = nets.find((n) => pc.saved.includes(n)); if (known) ssid.value = known; }
+      showFromPc();
       say(ui('instChooseWifi'));
       if (!info.wifi) say(ui('instHotspot'));
       wifiRow.hidden = false;
       pass.focus();
-      const choice = await new Promise<{ ssid: string; pass: string } | null>((r) => (wifiChosen = r));
+      const choice = await new Promise<{ ssid: string; pass: string } | { wps: true } | null>((r) => (wifiChosen = r));
       wifiChosen = undefined;
       if (!choice) return;
+      if ('wps' in choice) {
+        say(ui('instWpsPress'));
+        const res = await lines.answer('TGS-WIFI', 150000, { line: 'WPS', everyMs: 300000 });
+        if (res?.ok) return done(res.ssid, res.ip);
+        say(ui('instWpsFailed'));
+        continue;
+      }
       say(`${ui('instConnecting')} (${choice.ssid})`);
       const res = await lines.answer('TGS-WIFI', 30000, { line: 'WIFI ' + JSON.stringify(choice), everyMs: 60000 });
       if (res?.ok) return done(choice.ssid, res.ip);

@@ -39,7 +39,9 @@
 // USB (115200 baud, one command per line; used by the app's installer):
 //   ?                                  -> TGS {"fw","board","wifi","ssid","ip"}
 //   SCAN                               -> TGS-NETS ["name", ...]   WiFi networks in reach
-//   WIFI {"ssid":"..","pass":".."}     -> TGS-WIFI {"ok","ip"}      connect and keep the settings
+//   WIFI {"ssid":"..","pass":".."}     -> TGS-WIFI {"ok","ip","ssid"}   connect and keep the settings
+//   WPS                                -> TGS-WIFI {"ok","ip","ssid"}   WPS push button: press the router's WPS button
+//                                         within 2 minutes (also: hold the button 3 s while the setup hotspot is open)
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -52,6 +54,7 @@
 #include <TFT_eSPI.h>
 #endif
 #include <ArduinoJson.h>
+#include <esp_wps.h>
 #include <time.h>
 #include "mbedtls/base64.h"
 #include "template.h"
@@ -175,6 +178,50 @@ static void serialInfo() {
 
 static WiFiManager* portal = nullptr;   // the setup hotspot, while it is open
 
+static String wifiResult(bool ok) {
+  return "TGS-WIFI {\"ok\":" + String(ok ? "true" : "false") + ",\"ip\":\"" +
+         (wifiUp() ? WiFi.localIP().toString() : String("")) + "\",\"ssid\":" + jsonText(wifiUp() ? WiFi.SSID() : String("")) + "}";
+}
+
+// WPS push button: the router hands over its network and password when its WPS button is pressed
+static volatile int wpsResult = 0;   // 0 = waiting, 1 = got the settings, -1 = failed or timed out
+
+static bool runWps() {
+  showMessage("WPS", "press the WPS button", "on the router ...");
+  if (portal) portal->stopConfigPortal();
+  WiFi.disconnect(false, false);
+  WiFi.persistent(true);   // the network and password from the router are kept for the next start
+  WiFi.mode(WIFI_STA);
+  esp_wps_config_t config = {};
+  config.wps_type = WPS_TYPE_PBC;
+  strcpy(config.factory_info.manufacturer, "MightY86");
+  strcpy(config.factory_info.model_number, "1");
+  strcpy(config.factory_info.model_name, "Times Gate station");
+  strcpy(config.factory_info.device_name, "timesgate");
+  wpsResult = 0;
+  if (esp_wifi_wps_enable(&config) || esp_wifi_wps_start(0)) {
+    esp_wifi_wps_disable();
+    return false;
+  }
+  uint32_t t = millis();
+  while (wpsResult == 0 && millis() - t < 125000) delay(50);
+  esp_wifi_wps_disable();
+  if (wpsResult != 1) {
+    showMessage("WPS", "no answer from", "the router");
+    if (!portal) {
+      WiFi.begin();   // back to the network the station had
+      t = millis();
+      while (!wifiUp() && millis() - t < 20000) delay(200);
+    }
+    return false;
+  }
+  showMessage("WiFi", "connecting ...");
+  WiFi.begin();
+  t = millis();
+  while (!wifiUp() && millis() - t < 20000) delay(200);
+  return wifiUp();
+}
+
 static void serialCommand(String line) {
   line.trim();
   if (line == "?") {
@@ -207,8 +254,10 @@ static void serialCommand(String line) {
     WiFi.begin(d["ssid"].as<const char*>(), d["pass"] | "");
     uint32_t t = millis();
     while (!wifiUp() && millis() - t < 20000) delay(200);
-    Serial.println("TGS-WIFI {\"ok\":" + String(wifiUp() ? "true" : "false") + ",\"ip\":\"" +
-                   (wifiUp() ? WiFi.localIP().toString() : String("")) + "\"}");
+    Serial.println(wifiResult(wifiUp()));
+  } else if (line == "WPS") {
+    bool ok = runWps();
+    Serial.println(wifiResult(ok));
   }
 }
 
@@ -283,6 +332,239 @@ static String lcdArray(int lcd) {
 
 static bool timeKnown() {
   return time(nullptr) > 1700000000;
+}
+
+static void sendJson(int code, const String& json);
+
+// ---- Settings from the app: night mode, ambient light, time zone, display ---------------
+// The app sends them with POST /settings whenever they change (it compares the version "v" from /hello).
+// Kept in /settings.json, so they also apply after a restart without the PC.
+static const char* MOODS[5] = {"thinking", "reading", "coding", "waiting", "done"};
+
+struct Settings {
+  String v;                              // version (hash) of the app's settings
+  bool nightOn = false;
+  struct Rule { uint8_t days; int from, to; };   // days: bit 0 = Sunday; local minutes since midnight
+  std::vector<Rule> rules;
+  bool nightOff = true;                  // true: screens off, false: dimmed to nightDim
+  int nightDim = 10;
+  bool nightLight = true;                // ambient light off at night
+  bool light = false;                    // the app sent a light setting (otherwise the station leaves the light alone)
+  bool lOn = true, lCycle = false, follow = false;
+  int lBright = 100, lEffect = 0, idleAfter = 120;
+  String lColor = "#f6700e";
+  String colors[5];
+  std::vector<std::pair<int64_t, int>> tz;     // [from UTC seconds, offset in minutes]
+};
+static Settings cfg;
+static int displayLevel = 100;           // backlight of the station's own display (0-100)
+static bool displayOverride = false;     // changed with the button during the night: keep until the night ends
+static String mood;                      // agent mood from /mood, empty = none
+static uint32_t moodMs = 0;
+static int appliedNight = -1;            // night state the Times Gate was set to (-1 = unknown)
+static String lightKey;                  // last ambient light setting sent to the Times Gate
+
+static void loadSettings(const String& json, bool apply) {
+  JsonDocument d;
+  if (deserializeJson(d, json)) return;
+  Settings s;
+  s.v = d["v"] | "";
+  JsonObjectConst n = d["night"];
+  s.nightOn = n["on"] | false;
+  for (JsonObjectConst r : n["rules"].as<JsonArrayConst>()) s.rules.push_back({(uint8_t)(r["d"] | 0), r["f"] | 0, r["t"] | 0});
+  s.nightOff = String(n["screens"] | "off") == "off";
+  s.nightDim = n["dim"] | 10;
+  s.nightLight = n["light"] | true;
+  JsonObjectConst l = d["light"];
+  s.light = !l.isNull();
+  s.lOn = l["on"] | true;
+  s.lBright = l["brightness"] | 100;
+  s.lColor = l["color"] | "#f6700e";
+  s.lEffect = l["effect"] | 0;
+  s.lCycle = l["colorCycle"] | false;
+  s.follow = l["followClaude"] | false;
+  s.idleAfter = l["idleAfter"] | 120;
+  for (int i = 0; i < 5; i++) s.colors[i] = l["colors"][MOODS[i]] | "#ffffff";
+  for (JsonArrayConst e : d["tz"].as<JsonArrayConst>()) s.tz.push_back({e[0].as<int64_t>(), e[1].as<int>()});
+  cfg = s;
+  // Brightness of the screens and of the station's display: the app's values replace the button's
+  if (apply) {
+    if (d["bright"].is<int>()) {
+      brightness = constrain(d["bright"].as<int>(), 0, 100);
+      prefs.putInt("bright", brightness);
+    }
+    if (d["display"].is<int>()) {
+      displayLevel = constrain(d["display"].as<int>(), 0, 100);
+      prefs.putInt("disp", displayLevel);
+    }
+  }
+}
+
+static void handleSettings() {
+  String body = server.arg("plain");
+  JsonDocument d;
+  if (deserializeJson(d, body)) return sendJson(400, "{\"error\":\"invalid JSON\"}");
+  File f = LittleFS.open("/settings.json", "w");
+  if (f) {
+    f.print(body);
+    f.close();
+  }
+  loadSettings(body, true);
+  lightKey = "";
+  appliedNight = -1;
+  dirty = true;
+  Serial.printf("Settings %s: night %s, light %s\n", cfg.v.c_str(), cfg.nightOn ? "on" : "off", cfg.light ? "set" : "-");
+  sendJson(200, "{\"ok\":true,\"v\":\"" + cfg.v + "\"}");
+}
+
+/** Local time in seconds (time zone table from the app). */
+static int64_t localTime() {
+  time_t now = time(nullptr);
+  int off = 0;
+  for (auto& e : cfg.tz) if (now >= e.first) off = e.second;
+  return (int64_t)now + off * 60;
+}
+
+/** Like the app: a span that runs past midnight belongs to the day it starts on. */
+static bool nightNow() {
+  if (!cfg.nightOn || !timeKnown()) return false;
+  int64_t t = localTime();
+  int m = (int)((t / 60) % 1440);
+  int today = (int)((t / 86400 + 4) % 7);   // 1 Jan 1970 was a Thursday
+  int yesterday = (today + 6) % 7;
+  for (auto& r : cfg.rules) {
+    if (r.from == r.to) continue;
+    bool on = r.from < r.to ? ((r.days >> today) & 1) && m >= r.from && m < r.to
+                            : (((r.days >> today) & 1) && m >= r.from) || (((r.days >> yesterday) & 1) && m < r.to);
+    if (on) return true;
+  }
+  return false;
+}
+
+/** Agent mood that is still current (like the app: done/waiting for idleAfter, working moods at least 10 minutes). */
+static int currentMood() {
+  if (!cfg.follow || !mood.length()) return -1;
+  for (int i = 0; i < 5; i++) {
+    if (mood != MOODS[i]) continue;
+    uint32_t keep = (uint32_t)(i < 3 ? max(cfg.idleAfter, 600) : cfg.idleAfter) * 1000;
+    return millis() - moodMs < keep ? i : -1;
+  }
+  return -1;
+}
+
+static void handleMood() {
+  String m = server.arg("m");
+  m.trim();
+  bool known = !m.length();
+  for (int i = 0; i < 5; i++) known |= m == MOODS[i];
+  if (!known) return sendJson(400, "{\"error\":\"unknown mood\"}");
+  mood = m;
+  moodMs = millis();
+  dirty = true;
+  sendJson(200, "{\"ok\":true,\"mood\":\"" + mood + "\",\"follow\":" + String(cfg.follow ? "true" : "false") + "}");
+}
+
+/** Sends a command to the Times Gate and returns its whole answer (JSON). */
+static bool gateQuery(const String& ip, const String& body, uint32_t timeoutMs, String& out) {
+  while (millis() - lastCmdMs < GAP_MS) {
+    server.handleClient();
+    delay(5);
+  }
+  out = "";
+  WiFiClient c;
+  if (!c.connect(ip.c_str(), 9000, 3000)) {
+    lastCmdMs = millis();
+    return false;
+  }
+  c.printf("POST /divoom_api HTTP/1.1\r\nHost: %s:9000\r\nContent-Type: application/json\r\n"
+           "Content-Length: %u\r\nConnection: close\r\n\r\n%s", ip.c_str(), (unsigned)body.length(), body.c_str());
+  String resp;
+  uint32_t t0 = millis();
+  while (millis() - t0 < timeoutMs && (c.connected() || c.available())) {
+    while (c.available() && resp.length() < 4096) resp += (char)c.read();
+    server.handleClient();
+    delay(2);
+  }
+  c.stop();
+  lastCmdMs = millis();
+  int p = resp.indexOf("\r\n\r\n");
+  int b = resp.indexOf('{', p < 0 ? 0 : p);
+  if (b < 0) return false;
+  out = resp.substring(b);
+  return true;
+}
+
+/** Ambient light of the Times Gate: only sent when the wanted setting changed. */
+static void applyLight(bool on, int bright, const String& color, int effect, bool cycle) {
+  String key = String(on) + "," + bright + "," + color + "," + effect + "," + cycle;
+  if (key == lightKey) return;
+  String resp;
+  JsonDocument dev;
+  if (!gateQuery(gateIp, "{\"Command\":\"Channel/GetRGBInfo\"}", 4000, resp) || deserializeJson(dev, resp)) return;
+  // The device expects the complete setting (same fields as GetRGBInfo)
+  JsonDocument d;
+  int index = dev["SelectLightIndex"] | 0;
+  d["Command"] = "Channel/SetRGBInfo";
+  d["OnOff"] = on ? 1 : 0;
+  d["KeyOnOff"] = dev["KeyOnOff"] | 1;
+  d["Brightness"] = constrain(bright, 0, 100);
+  d["SelectLightIndex"] = index;
+  d["ColorCycle"] = cycle ? 1 : 0;
+  d["Color"] = color;
+  JsonArray list = d["LightList"].to<JsonArray>();
+  JsonArrayConst old = dev["LightList"].as<JsonArrayConst>();
+  if (old.isNull() || !old.size()) list.add<JsonObject>()["SelectEffect"] = effect;
+  for (size_t i = 0; i < old.size(); i++) list.add<JsonObject>()["SelectEffect"] = (int)i == index ? effect : (old[i]["SelectEffect"] | 0);
+  String body;
+  serializeJson(d, body);
+  String err;
+  if (gatePost(gateIp, body, 4000, err)) {
+    lightKey = key;
+    Serial.printf("Light: %s %s (%d %%)\n", on ? "on" : "off", color.c_str(), bright);
+  }
+}
+
+/** Idle mode: night mode and ambient light on the Times Gate (the app does this itself while it runs). */
+static void idleGateState() {
+  int want = nightNow() ? 1 : 0;
+  String err;
+  if (want != appliedNight) {
+    working = true;
+    if (want) {
+      if (cfg.nightOff) gatePost(gateIp, "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":0}", 4000, err);
+      else gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(cfg.nightDim) + "}", 4000, err);
+      Serial.println("Night mode");
+    } else {
+      gatePost(gateIp, "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":1}", 4000, err);
+      if (appliedNight == 1) {
+        gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(brightness) + "}", 4000, err);
+        resendAll();
+        Serial.println("Night mode over");
+      }
+    }
+    appliedNight = want;
+    working = false;
+    dirty = true;
+  }
+  if (!cfg.light) return;
+  working = true;
+  int m = currentMood();
+  if (want && cfg.nightLight) applyLight(false, cfg.lBright, cfg.lColor, cfg.lEffect, false);
+  else if (m >= 0) applyLight(true, cfg.lBright, cfg.colors[m], cfg.lEffect, false);
+  else applyLight(cfg.lOn, cfg.lBright, cfg.lColor, cfg.lEffect, cfg.lCycle);
+  working = false;
+}
+
+// ---- Backlight of the station's own display -----------------------------------------
+static void updateBacklight() {
+#ifdef HAS_DISPLAY
+  static int shown = -1;
+  int level = displayLevel;
+  if (nightNow() && !displayOverride) level = cfg.nightOff ? 0 : min(displayLevel, cfg.nightDim);
+  if (level == shown) return;
+  shown = level;
+  ledcWrite(0, level * 255 / 100);
+#endif
 }
 
 static uint32_t nextPicId() {
@@ -478,7 +760,9 @@ static void handleStatus() {
              (gateOk ? "true" : "false") + ",\"bright\":" + String(brightness) + ",\"busy\":" +
              (working ? "true" : "false") + ",\"scan\":\"" + scanMsg + "\",\"free\":" +
              String(LittleFS.totalBytes() - LittleFS.usedBytes()) + ",\"total\":" + String(LittleFS.totalBytes()) +
-             ",\"heap\":" + String(ESP.getFreeHeap()) + ",\"fw\":\"" STATION_FW "\",\"board\":\"" STATION_BOARD "\",\"slots\":[";
+             ",\"heap\":" + String(ESP.getFreeHeap()) + ",\"fw\":\"" STATION_FW "\",\"board\":\"" STATION_BOARD "\",\"cfg\":\"" + cfg.v +
+             "\",\"night\":" + (nightNow() ? "true" : "false") + ",\"mood\":\"" + (currentMood() >= 0 ? mood : String("")) +
+             "\",\"display\":" + String(displayLevel) + ",\"slots\":[";
   for (int i = 0; i < LCD_COUNT; i++) {
     j += "{\"f\":\"" + slotFile[i] + "\",\"msg\":\"" + (pendSlot[i] ? String("waiting") : slotMsg[i]) + "\"}";
     if (i < LCD_COUNT - 1) j += ",";
@@ -540,7 +824,8 @@ static void handleHello() {
     Serial.println("PC mode");
     dirty = true;
   }
-  sendJson(200, String("{\"mode\":\"pc\",\"was\":\"") + (was ? "pc" : "idle") + "\",\"busy\":" + (working ? "true" : "false") + "}");
+  sendJson(200, String("{\"mode\":\"pc\",\"was\":\"") + (was ? "pc" : "idle") + "\",\"busy\":" + (working ? "true" : "false") +
+                    ",\"cfg\":\"" + cfg.v + "\"}");
 }
 
 static void enterIdle(const char* why) {
@@ -548,6 +833,8 @@ static void enterIdle(const char* why) {
   pcMode = false;
   Serial.printf("Idle mode (%s)\n", why);
   resendAll();
+  appliedNight = -1;   // take over night mode and ambient light from the app
+  lightKey = "";
   dirty = true;
 }
 
@@ -555,6 +842,7 @@ static void handleBye() {
   enterIdle("PC signed off");
   sendJson(200, "{\"mode\":\"idle\"}");
 }
+
 
 static void handleAssign() {
   int lcd = server.arg("lcd").toInt();
@@ -745,7 +1033,16 @@ static void handleButtons() {
     bSince = millis();
     bLong = false;
   }
-  if (b && !bLong && millis() - bSince > 3000) {
+  // Setup hotspot open: hold 3 s for WPS
+  if (portal && b && !bLong && millis() - bSince > 3000) {
+    bLong = true;
+    if (!runWps()) {
+      delay(3000);
+      ESP.restart();   // opens the setup hotspot again
+    }
+  }
+  // Hold 8 s: forget the WiFi settings
+  if (b && !bLong && millis() - bSince > 8000) {
     bLong = true;
     showMessage("WiFi settings", "are deleted,", "restarting ...");
     WiFiManager wm;
@@ -758,11 +1055,23 @@ static void handleButtons() {
     resendAll();   // the only button: supply all screens again
     bWas = b;
     return;
-#endif
-    brightness = brightness >= 100 ? 25 : brightness + 25;
-    prefs.putInt("bright", brightness);
-    pendBright = true;
+#else
+    if (millis() - bSince >= 1000) {
+      // Long press: brightness of the station's own display 100 -> 50 -> 20 -> 5 -> off -> 100
+      static const int LEVELS[] = {100, 50, 20, 5, 0};
+      int next = 100;
+      for (int i = 0; i < 5; i++) if (LEVELS[i] < displayLevel) { next = LEVELS[i]; break; }
+      displayLevel = displayLevel == 0 ? 100 : next;
+      displayOverride = nightNow();
+      prefs.putInt("disp", displayLevel);
+    } else {
+      // Short press: brightness of the Times Gate's screens
+      brightness = brightness >= 100 ? 25 : brightness + 25;
+      prefs.putInt("bright", brightness);
+      pendBright = true;
+    }
     dirty = true;
+#endif
   }
   aWas = a;
   bWas = b;
@@ -775,6 +1084,9 @@ void setup() {
   pinMode(BTN_A, INPUT);
   tft.init();
   tft.setRotation(1);
+  ledcSetup(0, 5000, 8);   // backlight dimmable
+  ledcAttachPin(TFT_BL, 0);
+  ledcWrite(0, 255);
 #endif
   pinMode(BTN_B, INPUT_PULLUP);
   Serial.printf("MightY's Times Gate station %s (%s)\n", STATION_FW, STATION_BOARD);
@@ -795,6 +1107,12 @@ void setup() {
     LittleFS.begin(true);
   }
   LittleFS.mkdir("/m");
+  displayLevel = prefs.getInt("disp", 100);
+  File sf = LittleFS.open("/settings.json");
+  if (sf) {
+    loadSettings(sf.readString(), false);
+    sf.close();
+  }
   LittleFS.remove("/m/_upload.tmp");
   Serial.printf("File system: %u KB free of %u KB\n", (unsigned)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024),
                 (unsigned)(LittleFS.totalBytes() / 1024));
@@ -802,6 +1120,10 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOST_NAME);
   // WiFi: the saved network, otherwise the setup hotspot "TimesGate-Setup" - or the app sends the settings over USB
+  WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t) {
+    if (e == ARDUINO_EVENT_WPS_ER_SUCCESS) wpsResult = 1;
+    else if (e == ARDUINO_EVENT_WPS_ER_FAILED || e == ARDUINO_EVENT_WPS_ER_TIMEOUT) wpsResult = -1;
+  });
   WiFiManager wm;
   wm.setAPCallback([](WiFiManager*) { showMessage("WiFi setup", "Connect to WiFi", "\"TimesGate-Setup\""); });
   wm.setConfigPortalBlocking(false);
@@ -835,6 +1157,8 @@ void setup() {
   server.on("/assign", handleAssign);
   server.on("/resend", handleResend);
   server.on("/brightness", handleBrightness);
+  server.on("/settings", HTTP_POST, handleSettings);
+  server.on("/mood", handleMood);
   server.on("/delete", handleDelete);
   server.on("/render", handleRender);
   server.on("/upload", HTTP_POST, handleUploadDone, handleUploadData);
@@ -892,6 +1216,22 @@ void loop() {
     }
   }
 
+  // Night mode and the station's display
+  static bool wasNight = false;
+  if (nightNow() != wasNight) {
+    wasNight = !wasNight;
+    displayOverride = false;
+    dirty = true;
+  }
+  updateBacklight();
+  // Idle mode: night mode and ambient light on the Times Gate, checked every 5 seconds
+  static uint32_t stateMs = 0;
+  if (!pcMode && !working && gateIp.length() && timeKnown() && millis() - stateMs > 5000) {
+    stateMs = millis();
+    idleGateState();
+  }
+  bool dark = nightNow() && cfg.nightOff;   // screens off at night: nothing is sent until morning
+
   // Work through the jobs from the web server and the buttons one after another.
   // In PC mode the app talks to the Times Gate itself; the jobs wait until idle mode.
   if (pendScan) {
@@ -899,8 +1239,8 @@ void loop() {
     scanForGate();
     dirty = true;
   } else if (gateIp.length() && !pcMode) {
-    bool any = pendPing || pendBright;
-    for (int i = 0; i < LCD_COUNT; i++) any |= pendSlot[i];
+    bool any = pendPing || (pendBright && !nightNow());
+    for (int i = 0; i < LCD_COUNT; i++) any |= pendSlot[i] && !dark;
     if (any) {
       working = true;
       drawStatus();
@@ -908,13 +1248,13 @@ void loop() {
         pendPing = false;
         gateOk = pingGate(gateIp);
       }
-      if (pendBright && !pcMode) {
+      if (pendBright && !pcMode && !nightNow()) {
         pendBright = false;
         String err;
         gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(brightness) + "}", 8000, err);
       }
       // The PC may report back in the middle (handled while waiting for the Times Gate): stop after the current command
-      for (int i = 0; i < LCD_COUNT && !pcMode; i++) if (pendSlot[i]) sendSlot(i);
+      for (int i = 0; i < LCD_COUNT && !pcMode && !dark; i++) if (pendSlot[i]) sendSlot(i);
       working = false;
       dirty = true;
       lastPingMs = millis();

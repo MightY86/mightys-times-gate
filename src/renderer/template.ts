@@ -96,7 +96,8 @@ const ALL_CHARS = (() => {
 function timeZoneTable(): [number, number][] {
   const table: [number, number][] = [];
   const hour = 3600 * 1000;
-  let t = Date.now() - 24 * hour;
+  // full hours, so the table is the same on every call (it is compared to decide what to upload)
+  let t = Math.floor(Date.now() / hour) * hour - 24 * hour;
   let last = -new Date(t).getTimezoneOffset();
   table.push([0, last]);
   for (const end = t + 400 * 24 * hour; t < end; t += hour) {

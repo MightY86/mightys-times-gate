@@ -9,37 +9,65 @@
 <body>
   <header>
     <label><span data-i18n="device"></span> <input id="ip" data-i18n-placeholder="ipPlaceholder" size="14"></label>
-    <button id="discover" data-i18n="search"></button>
+    <button id="discover" data-i18n="search" data-i18n-title="searchTitle"></button>
     <span id="deviceInfo" class="muted"></span>
     <label><span data-i18n="brightness"></span> <input id="brightness" type="range" min="0" max="100"></label>
-    <label><input id="live" type="checkbox"> <span data-i18n="live"></span></label>
+    <label data-i18n-title="liveTitle"><input id="live" type="checkbox"> <span data-i18n="live"></span></label>
     <label><span data-i18n="language"></span> <select id="language"><option value="en">English</option><option value="de">Deutsch</option></select></label>
     <button id="syncAll" data-i18n="syncAll" data-i18n-title="syncAllTitle"></button>
-    <span class="spacer"></span>
-    <label data-i18n-title="useStationTitle"><input id="useStation" type="checkbox"> <span data-i18n="useStation"></span></label>
-    <button id="openWidgets" data-i18n="widgetsFolder"></button>
+    <span class="tools">
+      <button data-open="lightDialog" data-i18n="lightButton" data-i18n-title="lightButtonTitle"></button>
+      <button data-open="nightDialog" data-i18n="nightButton" data-i18n-title="nightButtonTitle"></button>
+      <button data-open="stationDialog" data-i18n="stationButton" data-i18n-title="useStationTitle"></button>
+      <button id="openWidgets" data-i18n="widgetsFolder" data-i18n-title="widgetsFolderTitle"></button>
+    </span>
   </header>
 
-  <section id="light" class="bar">
-    <strong data-i18n="light"></strong>
-    <label><input id="lightOn" type="checkbox"> <span data-i18n="lightOn"></span></label>
-    <label><span data-i18n="color"></span> <input id="lightColor" type="color"></label>
-    <label><span data-i18n="brightness"></span> <input id="lightBrightness" type="range" min="0" max="100"></label>
-    <label><span data-i18n="effect"></span> <select id="lightEffect"></select></label>
-    <label data-i18n-title="colorCycleTitle"><input id="lightCycle" type="checkbox"> <span data-i18n="colorCycle"></span></label>
-    <label data-i18n-title="followClaudeTitle"><input id="lightClaude" type="checkbox"> <span data-i18n="followClaude"></span></label>
-    <span id="lightMoods"></span>
-    <span class="spacer"></span>
-    <span id="lightInfo" class="muted"></span>
-  </section>
+  <dialog id="lightDialog" class="settings">
+    <h2 data-i18n="light"></h2>
+    <div id="light" class="form">
+      <label><span data-i18n="lightOn"></span> <input id="lightOn" type="checkbox"></label>
+      <label><span data-i18n="color"></span> <input id="lightColor" type="color"></label>
+      <label><span data-i18n="brightness"></span> <input id="lightBrightness" type="range" min="0" max="100"></label>
+      <label><span data-i18n="effect"></span> <select id="lightEffect"></select></label>
+      <label data-i18n-title="colorCycleTitle"><span data-i18n="colorCycle"></span> <input id="lightCycle" type="checkbox"></label>
+      <label data-i18n-title="followClaudeTitle"><span data-i18n="followClaude"></span> <input id="lightClaude" type="checkbox"></label>
+      <div id="lightMoods"></div>
+    </div>
+    <div class="row end"><button class="close" data-i18n="instClose" data-i18n-title="closeTitle"></button></div>
+  </dialog>
 
-  <section id="station" class="bar">
-    <strong data-i18n="station" data-i18n-title="stationTitle"></strong>
-    <label><span data-i18n="stationAddress"></span> <input id="stationAddress" data-i18n-placeholder="stationPlaceholder" size="18"></label>
-    <button id="stationInstall" data-i18n="stationInstall" data-i18n-title="stationInstallTitle"></button>
-    <button id="stationWifi" data-i18n="stationWifi" data-i18n-title="stationWifiTitle"></button>
-    <span id="stationInfo" class="muted"></span>
-  </section>
+  <dialog id="nightDialog" class="settings">
+    <h2 data-i18n="night"></h2>
+    <p class="muted" data-i18n="nightTitle"></p>
+    <div class="form">
+      <label><span data-i18n="nightOnLong"></span> <input id="nightOn" type="checkbox"></label>
+      <div id="nightRules"></div>
+      <div><button id="nightAdd" data-i18n="nightAdd" data-i18n-title="nightAddTitle"></button></div>
+      <p class="muted small" data-i18n="nightRulesHint"></p>
+      <label><span data-i18n="nightScreens"></span> <select id="nightScreens"><option value="off" data-i18n="nightScreensOff"></option><option value="dim" data-i18n="nightScreensDim"></option></select></label>
+      <label id="nightDimLabel"><span data-i18n="brightness"></span> <input id="nightDim" type="range" min="0" max="100"></label>
+      <label><span data-i18n="nightLight"></span> <input id="nightLight" type="checkbox"></label>
+    </div>
+    <div class="row end"><button class="close" data-i18n="instClose" data-i18n-title="closeTitle"></button></div>
+  </dialog>
+
+  <dialog id="stationDialog" class="settings">
+    <h2 data-i18n="station"></h2>
+    <p class="muted" data-i18n="stationTitle"></p>
+    <div class="form">
+      <label><span data-i18n="useStationLong"></span> <input id="useStation" type="checkbox"></label>
+      <div id="station" class="form">
+        <label><span data-i18n="stationAddress"></span> <input id="stationAddress" data-i18n-placeholder="stationPlaceholder" size="18"></label>
+        <label data-i18n-title="stationDisplayTitle"><span data-i18n="stationDisplay"></span> <input id="stationDisplay" type="range" min="0" max="100"></label>
+        <div class="row">
+          <button id="stationInstall" data-i18n="stationInstall" data-i18n-title="stationInstallTitle"></button>
+          <button id="stationWifi" data-i18n="stationWifi" data-i18n-title="stationWifiTitle"></button>
+        </div>
+      </div>
+    </div>
+    <div class="row end"><button class="close" data-i18n="instClose" data-i18n-title="closeTitle"></button></div>
+  </dialog>
 
   <dialog id="installer">
     <h2 id="instTitle"></h2>
@@ -47,18 +75,20 @@
     <div class="row" id="instBoardRow"><label><span data-i18n="instBoard"></span> <select id="instBoard"></select></label></div>
     <div class="row" id="instPortRow" hidden>
       <label><span data-i18n="instPort"></span> <select id="instPort"></select></label>
-      <button id="instPortOk">OK</button>
+      <button id="instPortOk" data-i18n-title="instPortOkTitle">OK</button>
     </div>
     <progress id="instProgress" max="100" value="0" hidden></progress>
     <pre id="instLog"></pre>
     <div class="row" id="instWifiRow" hidden>
       <label><span data-i18n="instNetwork"></span> <select id="instSsid"></select></label>
       <label><span data-i18n="instPassword"></span> <input id="instPass" type="password" size="18"></label>
-      <button id="instWifiOk" data-i18n="instConnect"></button>
+      <button id="instFromPc" data-i18n="instFromPc" data-i18n-title="instFromPcTitle" hidden></button>
+      <button id="instWifiOk" data-i18n="instConnect" data-i18n-title="instConnectTitle"></button>
+      <button id="instWps" data-i18n="instWps" data-i18n-title="instWpsTitle"></button>
     </div>
     <div class="row end">
       <button id="instStart"></button>
-      <button id="instClose" data-i18n="instClose"></button>
+      <button id="instClose" data-i18n="instClose" data-i18n-title="closeTitle"></button>
     </div>
   </dialog>
 
@@ -67,6 +97,10 @@
   <footer>
     <span class="dot" id="claudeDot"></span>
     <span id="claudeLine" class="muted"></span>
+    <span class="spacer"></span>
+    <span id="nightInfo" class="muted"></span>
+    <span id="lightInfo" class="muted"></span>
+    <span id="stationInfo" class="muted"></span>
   </footer>
 
   <script src="../../dist/renderer/i18n.js"></script>

@@ -20,6 +20,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - [Writing your own widgets](#writing-your-own-widgets)
 - [Claude Code integration](#claude-code-integration)
 - [Ambient light](#ambient-light)
+- [Night mode](#night-mode)
 - [ESP32 station (optional)](#esp32-station-optional)
 - [Autostart](#autostart)
 - [Device API (Times Gate 2)](#device-api-times-gate-2)
@@ -35,6 +36,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - Only sends when the image actually changes
 - GIF and video files (crop region selectable with the mouse, videos can span two screens)
 - Ambient light: color, brightness, effect – optionally following the Claude status
+- Night mode with time spans per weekday: screens off or dimmed, light off
 - Keeps running in the notification area, optional Windows autostart
 - Optional ESP32 station that keeps the screens supplied while the PC is off, with clock, feed, GitHub repo and website status kept live
 
@@ -86,6 +88,8 @@ Manager. Run it again after any `npm install` that updates Electron.
 2. Choose a widget below each screen; its settings appear underneath.
 3. **Language** switches the interface and the widgets between English and German (English by default).
 4. **Send live** sends the content to the device; **Send all screens** transfers everything again (e.g. after something was changed on the device itself).
+5. **Light …**, **Night …** and **Station …** open the settings that are rarely changed: [ambient light](#ambient-light),
+   [night mode](#night-mode) and the [ESP32 station](#esp32-station-optional). Their state is shown at the bottom right.
 
 Closing or minimizing moves the app to the notification area (bottom right); quit it via **Quit** in the icon's menu.
 Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times Gate`, from source: in the project folder).
@@ -332,11 +336,22 @@ Claude widgets and the ambient light.
 
 ## Ambient light
 
-The **Light** row controls the Times Gate's side RGB lighting: on/off, color, brightness, effect (0–11) and
+**Light …** controls the Times Gate's side RGB lighting: on/off, color, brightness, effect (0–11) and
 automatic color cycling. On first start the app takes over the device's current setting.
 
 With **follows Claude** the light shows the Claude status with its own color per state
 (thinking, reading, coding, waiting, done). Without activity it returns to the fixed color after two minutes.
+
+While the PC is off, the [ESP32 station](#esp32-station-optional) sets the light: the fixed color, or the color of a
+state an agent reports to it with `GET http://timesgate.local/mood?m=coding` (`thinking`, `reading`, `coding`,
+`waiting`, `done`, empty = none), as long as **follows Claude** is on.
+
+## Night mode
+
+**Night …** switches the screens off (or dims them) and the ambient light off at set times. Every time span has its
+own weekdays, e.g. Mon–Fri 00:00–08:00 and Sat–Sun 02:30–10:00. A span past midnight belongs to the day it starts on:
+Fri 23:00–07:00 is the night from Friday to Saturday. While the screens are off nothing is sent; at the end of the
+night everything is sent again. The ESP32 station follows the same times while the PC is off.
 
 ## ESP32 station (optional)
 
@@ -351,20 +366,25 @@ about 2 MB of content, with 16 MB about 10 MB.
 
 **Setup:**
 
-1. Tick **ESP32 station** at the top of the app. The **Station** row appears.
+1. Open **Station …** at the top of the app and tick **Use an ESP32 station**.
 2. Connect the board over USB, click **Install …**, choose the board type and **Install**, then pick its USB port.
    The app writes the firmware (about 20 seconds), restarts the board and asks for the WiFi network and password,
    which it passes to the board over the cable. Afterwards the app uses the station as `timesgate.local`.
    (USB driver needed for some boards: CP210x or CH340.)
-3. **WiFi …** changes the network of a station later. Without the app: on its first start the station also opens the
+   - **From this PC** appears when the chosen network is saved in Windows: the app takes its password from Windows
+     (Windows asks for administrator rights first). Not available when the PC is on a cable and has no WiFi.
+   - **WPS** connects without a password: press the WPS button on the router within 2 minutes.
+   - The station only uses 2.4 GHz networks.
+3. **WiFi …** changes the network of a station later. **Display** sets the brightness of the station's own display
+   (LilyGO T-Display; a long press on its left button changes it too). Without the app: on its first start the station also opens the
    WiFi **TimesGate-Setup**, where a phone can choose the network.
 
-Unticking **ESP32 station** tells the station to leave all screens alone, so it never takes over while the app runs.
+Unticking **Use an ESP32 station** tells the station to leave all screens alone, so it never takes over while the app runs.
 
 - **PC mode:** the app reports to the station every 15 seconds and keeps talking to the Times Gate itself.
 - **Idle mode:** without word from the app for 60 seconds, or right away when it quits, the station sends its content
   to the Times Gate. When the app comes back, the station finishes its current command and the app sends all screens again.
-- With an address in the **Station** row (set by the installer, or typed in for a station set up otherwise), each
+- With an address under **Station …** (set by the installer, or typed in for a station set up otherwise), each
   screen gets a **PC off** choice:
   - **live** – the station draws the widget itself and keeps it current (for widgets that
     [support it](#live-on-the-esp32-station): clock, Git repo on GitHub, feed reader, website status). It fetches

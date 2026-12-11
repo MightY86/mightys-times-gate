@@ -47,11 +47,11 @@ input[type=checkbox] { vertical-align: middle; }
 .dot.waiting { background: #ff5a5a; }
 .dot.done { background: #4cc66a; }
 
-#installer {
+#installer, dialog.settings {
   width: 560px; background: #1c1d22; color: inherit; border: 1px solid #353741; border-radius: 8px; padding: 16px 18px;
 }
-#installer::backdrop { background: rgba(0, 0, 0, 0.6); }
-#installer h2 { margin: 0 0 6px; font-size: 16px; }
+#installer::backdrop, dialog.settings::backdrop { background: rgba(0, 0, 0, 0.6); }
+#installer h2, dialog.settings h2 { margin: 0 0 6px; font-size: 16px; }
 #installer .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 #installer .row.end { justify-content: flex-end; margin-bottom: 0; }
 #installer progress { width: 100%; }
@@ -60,3 +60,34 @@ input[type=checkbox] { vertical-align: middle; }
   font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; margin: 10px 0 0;
 }
 #installer [hidden] { display: none; }
+header label, .bar label { white-space: nowrap; }
+header label { display: inline-flex; align-items: center; gap: 6px; }
+header input[type=range], header input[type=checkbox] { margin: 0; vertical-align: middle; }
+
+dialog.settings { width: 520px; }
+dialog.settings p { margin: 0 0 12px; }
+dialog.settings .row.end { margin-top: 14px; }
+.form { display: flex; flex-direction: column; gap: 10px; }
+.form > label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.form .row { display: flex; gap: 10px; }
+#lightMoods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+#lightMoods label { flex-direction: column; gap: 4px; }
+.small { font-size: 12px; }
+#nightRules { display: flex; flex-direction: column; gap: 8px; }
+.rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.days { display: flex; gap: 3px; }
+.days label { cursor: pointer; }
+.days input { display: none; }
+.days span { display: inline-block; width: 28px; text-align: center; padding: 3px 0; border: 1px solid #353741; border-radius: 4px; font-size: 12px; color: #8a8c95; }
+.days input:checked + span { background: #2d5c8a; border-color: #3d7ab5; color: #fff; }
+footer { gap: 16px; }
+footer #claudeLine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+footer #nightInfo, footer #lightInfo, footer #stationInfo { white-space: nowrap; }
+header button { white-space: nowrap; }
+dialog.settings .row { display: flex; gap: 10px; align-items: center; }
+dialog.settings .row.end { justify-content: flex-end; }
+header { flex-wrap: wrap; row-gap: 8px; }
+#brightness { width: 110px; }
+header { gap: 10px; }
+header .tools { display: flex; gap: 6px; margin-left: auto; }
+#brightness { width: 90px; }

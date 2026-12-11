@@ -11,6 +11,8 @@ import { text, TextKey } from './i18n';
 import { hooksInstalled, setHooks } from './hooks';
 import { defaultLight, LightConfig, LightController } from './light';
 import { Station, StationConfig } from './station';
+import { pcNetworks, pcPassword } from './wifi';
+import { minutes, NightConfig, NightController, nightRules } from './night';
 
 /** App files (interface, scripts, icon, bundled widgets): the project folder, or the installation folder. */
 const ROOT = path.join(__dirname, '..', '..');
@@ -81,6 +83,8 @@ interface Config {
   light?: LightConfig;
   /** Optional ESP32 station that supplies the device while the PC is off. */
   station?: StationConfig;
+  /** Night mode: screens off or dimmed and the ambient light off between two times of day. */
+  night?: NightConfig;
 }
 
 function defaultConfig(): Config {
@@ -193,8 +197,10 @@ function saveConfig(next: Config): void {
   if (divoom.ip !== config.deviceIp || divoom.port !== config.devicePort) {
     divoom = new Divoom(config.deviceIp, config.devicePort);
   }
+  night.update();
   light.update();
   station.update();
+  station.pushSettings();
 }
 
 function readWidgets(): { id: string; source: string }[] {
@@ -364,13 +370,68 @@ function encodeGif(frames: Uint8Array[], delays: number[], size: number): Buffer
 /** Text in the language chosen in the app. */
 const tr = (key: TextKey, ...args: (string | number)[]) => text(config.language, key, ...args);
 
-const light = new LightController(() => divoom, () => config.light, (status) => send('light', status), tr);
+// At night the ambient light is off (if the night mode says so)
+const light = new LightController(
+  () => divoom,
+  () => (config.light && night.active && config.night?.light ? { ...config.light, on: false } : config.light),
+  (status) => send('light', status),
+  tr,
+);
+const night = new NightController(
+  () => divoom,
+  () => config,
+  (active, ended) => {
+    light.update();
+    send('night', { active, until: night.until });
+    if (ended) send('resendAll', null);
+  },
+);
+
+/** Time zone with its changes for the next 400 days: [[from UTC seconds, offset in minutes], …]. */
+function timeZoneTable(): [number, number][] {
+  const hour = 3600 * 1000;
+  // full hours, so the table is the same on every call (it is compared to decide what to upload)
+  let t = Math.floor(Date.now() / hour) * hour - 24 * hour;
+  let last = -new Date(t).getTimezoneOffset();
+  const table: [number, number][] = [[0, last]];
+  for (const end = t + 400 * 24 * hour; t < end; t += hour) {
+    const off = -new Date(t).getTimezoneOffset();
+    if (off === last) continue;
+    let m = t - hour;
+    while (-new Date(m).getTimezoneOffset() !== off) m += 60000;
+    table.push([Math.floor(m / 1000), off]);
+    last = off;
+  }
+  return table;
+}
+
+/** What the station needs to know to act like the app while the PC is off. */
+function stationSettings(): object {
+  const n = config.night;
+  return {
+    bright: config.brightness,
+    display: config.station?.display ?? 100,
+    // rules: d = weekdays as bits (bit 0 = Sunday), f/t = minutes since midnight
+    night: n
+      ? {
+        on: !!n.enabled, screens: n.screens, dim: Number(n.dim) || 0, light: !!n.light,
+        rules: nightRules(n).map((r) => ({ d: r.days.reduce((b, d) => b | (1 << d), 0), f: minutes(r.from), t: minutes(r.to) })),
+      }
+      : { on: false },
+    light: config.light,
+    tz: timeZoneTable(),
+  };
+}
+
 const station = new Station(
   () => ({ ...config, picId: divoom.picId }),
   () => send('stationTakeover', null),
   (key, arg) => send('station', key ? tr(key as TextKey, arg ?? '') : ''),
+  stationSettings,
 );
 Divoom.beforeCommand = () => station.ready();
+// Draw commands still waiting when the night begins must not switch the screens on again
+Divoom.drawPaused = () => night.dark;
 
 const claude = new ClaudeStatusServer((s) => { send('claude', s); light.setClaude(s); }, () => config.language);
 
@@ -428,7 +489,7 @@ function stationFirmware(): { manifest: any; files: Record<string, Uint8Array> }
 function createWindow(): void {
   win = new BrowserWindow({
     show: !START_HIDDEN,
-    width: 1120,
+    width: 1240,
     height: 850,
     minWidth: 1120,
     minHeight: 850, // the video settings are the tallest column
@@ -525,7 +586,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
     ipcMain.handle('stationStatus', () => station.relabel());
+    ipcMain.handle('nightStatus', () => ({ active: night.active, until: night.until }));
     ipcMain.handle('stationFirmware', () => stationFirmware());
+    ipcMain.handle('pcNetworks', () => pcNetworks());
+    // The password goes straight to the installer, which hands it to the station over USB; it is not stored
+    ipcMain.handle('pcPassword', (_e, ssid: string) => pcPassword(String(ssid)));
     ipcMain.handle('serialChoose', (_e, portId: string) => {
       serialChoice?.(portId);
       serialChoice = undefined;
@@ -554,6 +619,11 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('sendFrame', async (_e, lcd: number, jpeg: string) => {
       const t = Date.now();
       try {
+        // Screens off at night: only keep the image for the station, everything is sent again in the morning
+        if (night.dark) {
+          station.remember(lcd, 'jpg', Buffer.from(jpeg, 'base64'));
+          return { ok: true, ms: 0 };
+        }
         await divoom.sendFrame(lcd, jpeg);
         station.remember(lcd, 'jpg', Buffer.from(jpeg, 'base64'));
         console.log(`[divoom] screen ${lcd + 1} sent (${Date.now() - t} ms)`);
@@ -566,6 +636,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('playAnimation', async (_e, lcd: number, frames: Uint8Array[], delays: number[], syncWith?: number, offset = 0) => {
       const t = Date.now();
       try {
+        if (night.dark) return { ok: true, ms: 0, startedAt: Date.now() };
         const ip = lanIp();
         if (!ip) throw new Error(tr('noLanIp'));
         const gif = encodeGif(frames, delays, 128);
@@ -589,7 +660,8 @@ if (!app.requestSingleInstanceLock()) {
           await new Promise((r) => setTimeout(r, wait));
         }
         const startedAt = Date.now();
-        await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`);
+        const played = await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`);
+        if (played.skipped) return { ok: true, ms: 0, startedAt };
         // Only continue once the device has fully loaded the file and is playing it: if the next
         // command (e.g. the second half of a two-screen video) comes too early, this screen gets stuck loading.
         const ok = await downloaded;
@@ -622,6 +694,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('discover', () => discover());
     ipcMain.handle('setBrightness', async (_e, v: number) => {
+      // At night the night mode decides; the new value applies in the morning
+      if (night.active) return { ok: true };
       try {
         await divoom.setBrightness(v);
         return { ok: true };
@@ -684,6 +758,7 @@ if (!app.requestSingleInstanceLock()) {
     startMediaServer();
     claude.listen(config.claudePort);
     station.start();
+    night.update();
     // Rewrite the shortcut on every start so it stays correct even after the project folder has moved
     if (process.argv.includes('--autostart-on') || autostartEnabled()) setAutostart(true);
     createWindow();
