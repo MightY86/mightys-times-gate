@@ -32,8 +32,14 @@
 //   GET  /m/<file>         serve a file (fetched by the Times Gate)
 //   GET  /render?f=<file>  the current image of a live widget (.tgt) as JPEG
 //
-// Buttons: right (GPIO35) = supply all screens again (idle mode)
-//          left  (GPIO0)  = cycle brightness, hold 3 s = forget the WiFi settings
+// Buttons (LilyGO T-Display): right (GPIO35) = supply all screens again (idle mode)
+//                             left  (GPIO0)  = cycle brightness, hold 3 s = forget the WiFi settings
+// Boards without a display:   BOOT  (GPIO0)  = supply all screens again, hold 3 s = forget the WiFi settings
+//
+// USB (115200 baud, one command per line; used by the app's installer):
+//   ?                                  -> TGS {"fw","board","wifi","ssid","ip"}
+//   SCAN                               -> TGS-NETS ["name", ...]   WiFi networks in reach
+//   WIFI {"ssid":"..","pass":".."}     -> TGS-WIFI {"ok","ip"}      connect and keep the settings
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -42,7 +48,10 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <LittleFS.h>
+#ifdef HAS_DISPLAY
 #include <TFT_eSPI.h>
+#endif
+#include <ArduinoJson.h>
 #include <time.h>
 #include "mbedtls/base64.h"
 #include "template.h"
@@ -50,12 +59,22 @@
 static const char* AP_NAME = "TimesGate-Setup";
 static const char* HOST_NAME = "timesgate";
 static const int LCD_COUNT = 5;
+#ifndef STATION_BOARD
+#define STATION_BOARD "esp32"
+#endif
+#ifndef STATION_FW
+#define STATION_FW "dev"
+#endif
+#ifdef HAS_DISPLAY
 static const int BTN_A = 35;            // right, has a resistor on the board
+#endif
 static const int BTN_B = 0;             // left (BOOT)
 static const uint32_t GAP_MS = 500;     // pause between two commands to the Times Gate
 static const size_t MAX_JPEG = 48 * 1024;
 
+#ifdef HAS_DISPLAY
 TFT_eSPI tft;
+#endif
 WebServer server(80);
 Preferences prefs;
 
@@ -89,6 +108,7 @@ static void resendAll() {
 // ---- Display -------------------------------------------------------------------
 static void drawStatus() {
   dirty = false;
+#ifdef HAS_DISPLAY
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
@@ -120,9 +140,12 @@ static void drawStatus() {
   size_t freeKb = (LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024;
   String line = working ? String("sending ...") : scanMsg.length() ? scanMsg : "free " + String(freeKb) + " KB  bright " + String(brightness);
   tft.drawString(line, 4, 114, 2);
+#endif
 }
 
 static void showMessage(const String& a, const String& b = "", const String& c = "") {
+  Serial.println(a + " " + b + " " + c);
+#ifdef HAS_DISPLAY
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
@@ -130,6 +153,76 @@ static void showMessage(const String& a, const String& b = "", const String& c =
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString(b, 4, 50, 2);
   tft.drawString(c, 4, 72, 2);
+#endif
+}
+
+// ---- Commands over USB (installer in the app) -------------------------------------
+static String jsonText(const String& s) {
+  JsonDocument d;
+  d.set(s);
+  String out;
+  serializeJson(d, out);
+  return out;
+}
+
+static bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
+
+static void serialInfo() {
+  Serial.println("TGS {\"fw\":" + jsonText(STATION_FW) + ",\"board\":" + jsonText(STATION_BOARD) + ",\"wifi\":" +
+                 (wifiUp() ? "true" : "false") + ",\"ssid\":" + jsonText(wifiUp() ? WiFi.SSID() : String("")) +
+                 ",\"ip\":\"" + (wifiUp() ? WiFi.localIP().toString() : String("")) + "\"}");
+}
+
+static WiFiManager* portal = nullptr;   // the setup hotspot, while it is open
+
+static void serialCommand(String line) {
+  line.trim();
+  if (line == "?") {
+    serialInfo();
+  } else if (line == "SCAN") {
+    int n = WiFi.scanNetworks();
+    JsonDocument d;
+    JsonArray a = d.to<JsonArray>();
+    for (int i = 0; i < n; i++) {
+      String s = WiFi.SSID(i);
+      bool known = false;
+      for (JsonVariant v : a) known |= v.as<String>() == s;
+      if (s.length() && !known) a.add(s);
+    }
+    WiFi.scanDelete();
+    String out;
+    serializeJson(d, out);
+    Serial.println("TGS-NETS " + out);
+  } else if (line.startsWith("WIFI ")) {
+    JsonDocument d;
+    if (deserializeJson(d, line.substring(5)) || !d["ssid"].is<const char*>()) {
+      Serial.println("TGS-WIFI {\"ok\":false,\"ip\":\"\"}");
+      return;
+    }
+    showMessage("WiFi", "connecting ...");
+    if (portal) portal->stopConfigPortal();
+    WiFi.disconnect(false, false);
+    WiFi.mode(WIFI_STA);
+    WiFi.persistent(true);   // keep the settings for the next start
+    WiFi.begin(d["ssid"].as<const char*>(), d["pass"] | "");
+    uint32_t t = millis();
+    while (!wifiUp() && millis() - t < 20000) delay(200);
+    Serial.println("TGS-WIFI {\"ok\":" + String(wifiUp() ? "true" : "false") + ",\"ip\":\"" +
+                   (wifiUp() ? WiFi.localIP().toString() : String("")) + "\"}");
+  }
+}
+
+static void handleSerial() {
+  static String buf;
+  while (Serial.available()) {
+    char ch = (char)Serial.read();
+    if (ch == '\n' || ch == '\r') {
+      if (buf.length()) serialCommand(buf);
+      buf = "";
+    } else if (buf.length() < 600) {
+      buf += ch;
+    }
+  }
 }
 
 // ---- Connection to the Times Gate ------------------------------------------------
@@ -385,7 +478,7 @@ static void handleStatus() {
              (gateOk ? "true" : "false") + ",\"bright\":" + String(brightness) + ",\"busy\":" +
              (working ? "true" : "false") + ",\"scan\":\"" + scanMsg + "\",\"free\":" +
              String(LittleFS.totalBytes() - LittleFS.usedBytes()) + ",\"total\":" + String(LittleFS.totalBytes()) +
-             ",\"heap\":" + String(ESP.getFreeHeap()) + ",\"slots\":[";
+             ",\"heap\":" + String(ESP.getFreeHeap()) + ",\"fw\":\"" STATION_FW "\",\"board\":\"" STATION_BOARD "\",\"slots\":[";
   for (int i = 0; i < LCD_COUNT; i++) {
     j += "{\"f\":\"" + slotFile[i] + "\",\"msg\":\"" + (pendSlot[i] ? String("waiting") : slotMsg[i]) + "\"}";
     if (i < LCD_COUNT - 1) j += ",";
@@ -638,7 +731,12 @@ q('/status');setInterval(()=>q('/status'),3000);
 static void handleButtons() {
   static bool aWas = false, bWas = false, bLong = false;
   static uint32_t bSince = 0;
-  bool a = digitalRead(BTN_A) == LOW, b = digitalRead(BTN_B) == LOW;
+#ifdef HAS_DISPLAY
+  bool a = digitalRead(BTN_A) == LOW;
+#else
+  bool a = false;
+#endif
+  bool b = digitalRead(BTN_B) == LOW;
   if (a && !aWas) {
     resendAll();
     dirty = true;
@@ -656,6 +754,11 @@ static void handleButtons() {
     ESP.restart();
   }
   if (!b && bWas && !bLong && millis() - bSince > 30) {
+#ifndef HAS_DISPLAY
+    resendAll();   // the only button: supply all screens again
+    bWas = b;
+    return;
+#endif
     brightness = brightness >= 100 ? 25 : brightness + 25;
     prefs.putInt("bright", brightness);
     pendBright = true;
@@ -668,10 +771,13 @@ static void handleButtons() {
 // ---- Start ---------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
+#ifdef HAS_DISPLAY
   pinMode(BTN_A, INPUT);
-  pinMode(BTN_B, INPUT_PULLUP);
   tft.init();
   tft.setRotation(1);
+#endif
+  pinMode(BTN_B, INPUT_PULLUP);
+  Serial.printf("MightY's Times Gate station %s (%s)\n", STATION_FW, STATION_BOARD);
   showMessage("Station", "starting ...");
 
   prefs.begin("gate", false);
@@ -695,14 +801,26 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOST_NAME);
+  // WiFi: the saved network, otherwise the setup hotspot "TimesGate-Setup" - or the app sends the settings over USB
   WiFiManager wm;
   wm.setAPCallback([](WiFiManager*) { showMessage("WiFi setup", "Connect to WiFi", "\"TimesGate-Setup\""); });
-  wm.setConfigPortalTimeout(180);
+  wm.setConfigPortalBlocking(false);
   showMessage("WiFi", "connecting ...");
   if (!wm.autoConnect(AP_NAME)) {
-    showMessage("No WiFi", "restarting ...");
-    delay(3000);
-    ESP.restart();
+    portal = &wm;
+    // A saved network that isn't there yet (e.g. the router is still starting after a power cut): try again later
+    bool saved = wm.getWiFiIsSaved();
+    uint32_t since = millis();
+    while (!wifiUp()) {
+      if (saved && millis() - since > 180000) ESP.restart();
+      wm.process();
+      handleSerial();
+      handleButtons();
+      delay(5);
+    }
+    portal = nullptr;
+    wm.stopConfigPortal();
+    WiFi.mode(WIFI_STA);
   }
   WiFi.setSleep(false);   // power saving makes uploads and the Times Gate's downloads much slower
   MDNS.begin(HOST_NAME);
@@ -735,6 +853,7 @@ void setup() {
 void loop() {
   server.handleClient();
   handleButtons();
+  handleSerial();
 
   if (pcMode && millis() - pcSeenMs > pcTtlMs) enterIdle("no word from the PC");
 

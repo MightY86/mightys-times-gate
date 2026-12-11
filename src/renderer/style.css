@@ -46,3 +46,17 @@ input[type=checkbox] { vertical-align: middle; }
 .dot.working { background: #f0a030; }
 .dot.waiting { background: #ff5a5a; }
 .dot.done { background: #4cc66a; }
+
+#installer {
+  width: 560px; background: #1c1d22; color: inherit; border: 1px solid #353741; border-radius: 8px; padding: 16px 18px;
+}
+#installer::backdrop { background: rgba(0, 0, 0, 0.6); }
+#installer h2 { margin: 0 0 6px; font-size: 16px; }
+#installer .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+#installer .row.end { justify-content: flex-end; margin-bottom: 0; }
+#installer progress { width: 100%; }
+#instLog {
+  background: #111216; border: 1px solid #2a2c33; border-radius: 4px; padding: 8px; height: 150px; overflow: auto;
+  font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; margin: 10px 0 0;
+}
+#installer [hidden] { display: none; }

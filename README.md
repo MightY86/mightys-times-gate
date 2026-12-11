@@ -342,13 +342,30 @@ With **follows Claude** the light shows the Claude status with its own color per
 
 The screens normally go dark (or freeze) once the PC is off. An ESP32 board on the same network can take over: the
 **station** stores content for every screen and supplies the Times Gate whenever the app is not running. The
-firmware is in [`station/`](station/README.md).
+station is optional and off by default; without it the app works exactly the same. The firmware is in
+[`station/`](station/README.md).
+
+**Hardware:** a classic ESP32 with at least 4 MB flash, e.g. an ESP32 DevKit (WROOM-32) or a LilyGO T-Display (which
+also shows the station's state on its display). ESP32-S2/S3/C3 are not supported yet. With 4 MB there is room for
+about 2 MB of content, with 16 MB about 10 MB.
+
+**Setup:**
+
+1. Tick **ESP32 station** at the top of the app. The **Station** row appears.
+2. Connect the board over USB, click **Install …**, choose the board type and **Install**, then pick its USB port.
+   The app writes the firmware (about 20 seconds), restarts the board and asks for the WiFi network and password,
+   which it passes to the board over the cable. Afterwards the app uses the station as `timesgate.local`.
+   (USB driver needed for some boards: CP210x or CH340.)
+3. **WiFi …** changes the network of a station later. Without the app: on its first start the station also opens the
+   WiFi **TimesGate-Setup**, where a phone can choose the network.
+
+Unticking **ESP32 station** tells the station to leave all screens alone, so it never takes over while the app runs.
 
 - **PC mode:** the app reports to the station every 15 seconds and keeps talking to the Times Gate itself.
 - **Idle mode:** without word from the app for 60 seconds, or right away when it quits, the station sends its content
   to the Times Gate. When the app comes back, the station finishes its current command and the app sends all screens again.
-- Enter the station's address (e.g. `timesgate.local`) in the **Station** row. Each screen then gets a **PC off**
-  choice:
+- With an address in the **Station** row (set by the installer, or typed in for a station set up otherwise), each
+  screen gets a **PC off** choice:
   - **live** – the station draws the widget itself and keeps it current (for widgets that
     [support it](#live-on-the-esp32-station): clock, Git repo on GitHub, feed reader, website status). It fetches
     feeds, GitHub and websites itself while the PC is off.
@@ -399,7 +416,7 @@ src/renderer/    interface and widget runtime
 src/preload.ts   bridge between interface and main process
 widgets/         widgets (loaded at runtime)
 station/         firmware of the optional ESP32 station (PlatformIO)
-scripts/         temperature query, Claude hooks, program file
+scripts/         temperature query, Claude hooks, program file, station firmware build
 assets/          app icon
 ```
 

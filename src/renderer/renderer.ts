@@ -83,7 +83,7 @@ interface Config {
   language?: Lang;
   screens: ScreenConfig[];
   light?: LightConfig;
-  station?: { address: string; idle: (IdleContent | null)[] };
+  station?: { enabled?: boolean; address: string; idle: (IdleContent | null)[] };
 }
 interface LightConfig {
   on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
@@ -184,6 +184,12 @@ function persist(): void {
   scheduleTemplates();
 }
 
+/** The optional ESP32 station is used (opt-in; older configurations: when an address is set). */
+function stationOn(): boolean {
+  const st = config.station;
+  return !!st && (st.enabled ?? !!st.address);
+}
+
 /** Default for the station: draw the widget live if it can, otherwise keep its last image. */
 function idleOf(slot: Slot): IdleContent {
   const v = config.station?.idle?.[slot.index];
@@ -205,7 +211,7 @@ const templateMissing = new Set<number>();
 function scheduleTemplates(): void {
   clearTimeout(templateTimer);
   templateTimer = window.setTimeout(async () => {
-    if (!config.station?.address) return;
+    if (!stationOn() || !config.station?.address) return;
     for (const slot of slots) {
       let bytes: Uint8Array | null = null;
       if (slot.mod?.station && idleOf(slot) === 'live') {
@@ -1066,7 +1072,7 @@ function buildScreens(): void {
       startSlot(slot);
     });
     slot.idleSelect.addEventListener('change', () => {
-      const st = config.station ?? (config.station = { address: '', idle: [] });
+      const st = config.station ?? (config.station = { enabled: true, address: '', idle: [] });
       while (st.idle.length < config.screens.length) st.idle.push(null);
       st.idle[i] = slot.idleSelect.value as IdleContent;
       persist();
@@ -1075,24 +1081,45 @@ function buildScreens(): void {
   }
 }
 
-/** Station bar: address of the optional ESP32 station; the per-screen idle choice only shows when one is set. */
+/**
+ * The optional ESP32 station: switched on in the header (off by default); then the station bar with address and
+ * installer shows, and every screen gets its idle choice once an address is set.
+ */
 function setupStation(): void {
+  const use = $<HTMLInputElement>('useStation');
   const address = $<HTMLInputElement>('stationAddress');
   const info = $('stationInfo');
-  const showIdle = () => {
-    const on = !!config.station?.address;
-    document.querySelectorAll<HTMLElement>('.idle').forEach((el) => (el.style.display = on ? 'flex' : 'none'));
-    if (!on) info.textContent = '';
+  const showStation = () => {
+    const on = stationOn();
+    $('station').style.display = on ? 'flex' : 'none';
+    const idle = on && !!config.station?.address;
+    document.querySelectorAll<HTMLElement>('.idle').forEach((el) => (el.style.display = idle ? 'flex' : 'none'));
+    if (!idle) info.textContent = '';
   };
+  const station = () => config.station ?? (config.station = { enabled: false, address: '', idle: [] });
+  use.checked = stationOn();
   address.value = config.station?.address ?? '';
-  showIdle();
-  address.addEventListener('change', () => {
-    const st = config.station ?? (config.station = { address: '', idle: [] });
-    st.address = address.value.trim();
+  showStation();
+  use.addEventListener('change', () => {
+    station().enabled = use.checked;
     persist();
-    showIdle();
+    showStation();
   });
-  api.on('station', (text: string) => { info.textContent = config.station?.address ? text : ''; });
+  address.addEventListener('change', () => {
+    station().address = address.value.trim();
+    persist();
+    showStation();
+  });
+  // The installer set up a station: use it
+  (window as any).stationInstalled = (host: string) => {
+    station().enabled = true;
+    station().address = host;
+    use.checked = true;
+    address.value = host;
+    persist();
+    showStation();
+  };
+  api.on('station', (text: string) => { info.textContent = stationOn() && config.station?.address ? text : ''; });
   // The station supplied the screens while the app was away (e.g. PC asleep): send everything again
   api.on('stationTakeover', () => { for (const slot of slots) startSlot(slot); });
   api.stationStatus();

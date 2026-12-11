@@ -4,21 +4,45 @@ Firmware for an ESP32 board that keeps the five screens of a Divoom Times Gate 2
 It works together with the app (see [ESP32 station](../README.md#esp32-station-optional) in the main README), but
 also on its own via its web page.
 
-Developed for a **LilyGO TTGO T-Display** (ESP32, 16 MB flash, 1.14" display). Other ESP32 boards with 16 MB flash
-work after adjusting the display pins in `platformio.ini`; with less flash, shrink the `spiffs` partition in
-`partitions.csv`.
+Runs on any classic **ESP32 with at least 4 MB flash**. Two builds (`platformio.ini`):
 
-## Build and flash
+| Build | Board |
+| --- | --- |
+| `tdisplay` | LilyGO TTGO T-Display: shows the station's state on its 1.14" display, two buttons |
+| `esp32` | any other ESP32 board (e.g. ESP32 DevKit / WROOM-32), no display, BOOT button |
 
-With [PlatformIO](https://platformio.org/) (CLI or the VS Code extension), in this folder:
+The partition table is chosen by flash size: `partitions-4mb.csv` (about 2 MB for content), `partitions-8mb.csv`
+(about 5 MB), `partitions-16mb.csv` (about 10 MB, room for two firmware slots).
+
+## Install
+
+Easiest from the app: tick **ESP32 station**, then **Install …** in the Station row (see the
+[main README](../README.md#esp32-station-optional)). The app detects the chip and flash size, writes the matching
+firmware and partition table over USB and sets up the WiFi over the same cable.
+
+For development, with [PlatformIO](https://platformio.org/) in this folder:
 
 ```powershell
-pio run -t upload --upload-port COM4
+pio run -e tdisplay -t upload --upload-port COM4
 ```
 
-Replace `COM4` with the board's port. On first start the board opens the WiFi network **TimesGate-Setup**: connect
-to it and choose your WiFi. Afterwards the board is reachable as `http://timesgate.local/` (or by its IP address,
-shown on its display). Holding the left button for 3 seconds forgets the WiFi settings.
+Replace `COM4` with the board's port (`-e esp32` for boards without a display; the 4 MB layout then). On first
+start without saved WiFi the board opens the WiFi network **TimesGate-Setup**: connect to it and choose your WiFi.
+Afterwards the board is reachable as `http://timesgate.local/` (or by its IP address). Holding the BOOT button (left
+on the T-Display) for 3 seconds forgets the WiFi settings.
+
+`npm run station:firmware` in the repository builds both firmwares and puts them with the partition tables into
+`station/firmware/`, which the app's installer uses (`npm run dist` does this before packaging).
+
+## USB commands
+
+At 115200 baud, one command per line (used by the app's installer):
+
+| Command | Answer |
+| --- | --- |
+| `?` | `TGS {"fw","board","wifi","ssid","ip"}` |
+| `SCAN` | `TGS-NETS ["network", …]` |
+| `WIFI {"ssid":"…","pass":"…"}` | `TGS-WIFI {"ok","ip"}` – connects and keeps the settings |
 
 ## How it works
 
@@ -36,14 +60,15 @@ shown on its display). Holding the left button for 3 seconds forgets the WiFi se
 - After a restart the station waits 20 seconds for a running app before it supplies anything.
 - It checks the Times Gate every minute and supplies all screens again after the device was off.
 
-Buttons: right = supply all screens again, left = cycle brightness (hold 3 s = forget WiFi).
+Buttons on the T-Display: right = supply all screens again, left = cycle brightness (hold 3 s = forget WiFi).
+Other boards: BOOT = supply all screens again (hold 3 s = forget WiFi).
 
 ## HTTP API (port 80)
 
 | Request | Purpose |
 | --- | --- |
 | `GET /` | web page |
-| `GET /status` | state as JSON (mode, Times Gate, screens, data sources of live widgets, files, free memory) |
+| `GET /status` | state as JSON (mode, firmware version and board, Times Gate, screens, data sources of live widgets, files, free memory) |
 | `GET /hello?ttl=60&gate=<ip>&pic=<n>` | heartbeat of the app: PC mode for `ttl` seconds; optionally the Times Gate's address and the app's last image number (the device ignores lower numbers). Answer `{"mode","was","busy"}` |
 | `GET /bye` | the app quits: idle mode right away |
 | `GET /gate?ip=<ip>` | set the Times Gate's address |

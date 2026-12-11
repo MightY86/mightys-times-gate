@@ -347,14 +347,32 @@ Mit **folgt Claude** zeigt das Licht den Claude-Status in einer eigenen Farbe je
 
 Ist der PC aus, bleiben die Screens normalerweise stehen. Ein ESP32-Board im selben Netz kann übernehmen: Die
 **Station** speichert für jeden Screen einen Inhalt und beliefert die Times Gate, solange die App nicht läuft. Die
-Firmware liegt in [`station/`](station/README.md).
+Station ist optional und standardmäßig aus; ohne sie arbeitet die App genauso wie bisher. Die Firmware liegt in
+[`station/`](station/README.md).
+
+**Hardware:** ein klassischer ESP32 mit mindestens 4 MB Flash, z. B. ein ESP32 DevKit (WROOM-32) oder ein LilyGO
+T-Display (das zusätzlich den Zustand der Station auf seinem Display zeigt). ESP32-S2/S3/C3 werden noch nicht
+unterstützt. Mit 4 MB ist Platz für etwa 2 MB Inhalte, mit 16 MB für etwa 10 MB.
+
+**Einrichten:**
+
+1. Oben in der App **ESP32-Station** anhaken. Die Zeile **Station** erscheint.
+2. Das Board per USB anschließen, **Installieren …** klicken, den Board-Typ wählen und **Installieren**, dann seinen
+   USB-Port wählen. Die App schreibt die Firmware (etwa 20 Sekunden), startet das Board neu und fragt nach WLAN und
+   Passwort, die sie über das Kabel ans Board gibt. Danach nutzt die App die Station als `timesgate.local`.
+   (Manche Boards brauchen einen USB-Treiber: CP210x oder CH340.)
+3. **WLAN …** ändert später das Netz einer Station. Ohne die App: Beim ersten Start öffnet die Station außerdem das
+   WLAN **TimesGate-Setup**, in dem man per Handy das Netz wählen kann.
+
+Nimmt man den Haken bei **ESP32-Station** heraus, lässt die Station alle Screens in Ruhe; sie übernimmt also nie,
+während die App läuft.
 
 - **PC-Modus:** Die App meldet sich alle 15 Sekunden bei der Station und spricht weiter selbst mit der Times Gate.
 - **Idle-Modus:** Hört die Station 60 Sekunden nichts von der App, oder beendet man die App, schickt die Station ihre
   Inhalte an die Times Gate. Meldet sich die App zurück, beendet die Station den laufenden Befehl und die App sendet
   alle Screens neu.
-- In der Zeile **Station** die Adresse eintragen (z. B. `timesgate.local`). Jeder Screen bekommt dann die Auswahl
-  **PC aus**:
+- Steht eine Adresse in der Zeile **Station** (vom Installer gesetzt oder für eine anders eingerichtete Station
+  eingetragen), bekommt jeder Screen die Auswahl **PC aus**:
   - **live** – die Station zeichnet das Widget selbst und hält es aktuell (bei Widgets, die das
     [unterstützen](#live-auf-der-esp32-station): Uhr, Git-Repo auf GitHub, Feedreader, Website-Status). Feeds,
     GitHub und Websites ruft sie selbst ab, während der PC aus ist.
@@ -406,7 +424,7 @@ src/renderer/    Oberfläche und Widget-Laufzeit
 src/preload.ts   Brücke zwischen Oberfläche und Hauptprozess
 widgets/         Widgets (werden zur Laufzeit geladen)
 station/         Firmware der optionalen ESP32-Station (PlatformIO)
-scripts/         Temperaturabfrage, Claude-Hooks, Programmdatei
+scripts/         Temperaturabfrage, Claude-Hooks, Programmdatei, Bau der Station-Firmware
 assets/          App-Symbol
 ```
 

@@ -12,6 +12,8 @@ import crypto from 'node:crypto';
 export type IdleContent = 'live' | 'last' | 'off';
 
 export interface StationConfig {
+  /** The station is used at all (opt-in; older configurations: used when an address is set). */
+  enabled?: boolean;
   /** Host name or IP address of the station, e.g. timesgate.local; empty = no station. */
   address: string;
   /** Per screen: what the station shows in idle mode; empty = live if the widget supports it, otherwise last. */
@@ -59,7 +61,9 @@ export class Station {
   ) {}
 
   private base(): string {
-    const a = (this.config().station?.address ?? '').trim().replace(/\/+$/, '');
+    const st = this.config().station;
+    if (!st || st.enabled === false) return '';
+    const a = (st.address ?? '').trim().replace(/\/+$/, '');
     if (!a) return '';
     return /^https?:\/\//.test(a) ? a : `http://${a}`;
   }
@@ -94,8 +98,11 @@ export class Station {
   async update(): Promise<void> {
     const base = this.base();
     if (base !== this.lastBase) {
-      if (this.lastBase) this.get(this.lastBase, '/bye', 2000).catch(() => undefined);
+      const old = this.lastBase;
       this.lastBase = base;
+      while (this.uploading) await sleep(200);
+      // The old station must not take over while the app keeps running: it no longer shows anything
+      if (old) await this.release(old);
       this.contacted = false;
       this.busy = false;
       this.assigned = undefined;
@@ -103,6 +110,22 @@ export class Station {
       await this.first;
     }
     this.uploadDue(false);
+  }
+
+  private async release(base: string): Promise<void> {
+    let ok = 0;
+    for (let lcd = 0; lcd < LCD_COUNT; lcd++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          await this.get(base, `/assign?lcd=${lcd}&f=`, 8000);
+          ok++;
+          break;
+        } catch {
+          await sleep(1000);
+        }
+      }
+    }
+    console.log(`[station] released (${ok}/${LCD_COUNT} screens): the station leaves them alone`);
   }
 
   private async get(base: string, pathAndQuery: string, timeoutMs: number): Promise<any> {
@@ -196,6 +219,7 @@ export class Station {
     this.uploading = true;
     try {
       for (let lcd = 0; lcd < LCD_COUNT; lcd++) {
+        if (this.base() !== base) break; // switched off or another station meanwhile
         const mode = this.idle(lcd);
         if (mode === 'off') {
           if (this.assigned[lcd]) {

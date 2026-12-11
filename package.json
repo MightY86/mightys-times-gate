@@ -13,7 +13,8 @@
     "make-exe": "node scripts/make-exe.mjs",
     "install-hooks": "npm run build && node scripts/install-hooks.js",
     "uninstall-hooks": "npm run build && node scripts/install-hooks.js --remove",
-    "dist": "npm run build && electron-builder --win nsis --publish never"
+    "station:firmware": "node scripts/build-station.mjs",
+    "dist": "npm run build && npm run station:firmware && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -23,6 +24,7 @@
     "typescript": "^5.6.0"
   },
   "dependencies": {
+    "esptool-js": "^0.7.1",
     "gifenc": "^1.0.3"
   },
   "homepage": "https://github.com/MightY86/mightys-times-gate",
@@ -46,6 +48,9 @@
       "widgets/**/*",
       "scripts/temps.ps1",
       "assets/**/*"
+    ],
+    "extraResources": [
+      { "from": "station/firmware", "to": "station-firmware" }
     ],
     "win": {
       "target": "nsis",

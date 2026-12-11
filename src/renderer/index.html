@@ -16,6 +16,7 @@
     <label><span data-i18n="language"></span> <select id="language"><option value="en">English</option><option value="de">Deutsch</option></select></label>
     <button id="syncAll" data-i18n="syncAll" data-i18n-title="syncAllTitle"></button>
     <span class="spacer"></span>
+    <label data-i18n-title="useStationTitle"><input id="useStation" type="checkbox"> <span data-i18n="useStation"></span></label>
     <button id="openWidgets" data-i18n="widgetsFolder"></button>
   </header>
 
@@ -35,8 +36,31 @@
   <section id="station" class="bar">
     <strong data-i18n="station" data-i18n-title="stationTitle"></strong>
     <label><span data-i18n="stationAddress"></span> <input id="stationAddress" data-i18n-placeholder="stationPlaceholder" size="18"></label>
+    <button id="stationInstall" data-i18n="stationInstall" data-i18n-title="stationInstallTitle"></button>
+    <button id="stationWifi" data-i18n="stationWifi" data-i18n-title="stationWifiTitle"></button>
     <span id="stationInfo" class="muted"></span>
   </section>
+
+  <dialog id="installer">
+    <h2 id="instTitle"></h2>
+    <p class="muted" id="instIntro"></p>
+    <div class="row" id="instBoardRow"><label><span data-i18n="instBoard"></span> <select id="instBoard"></select></label></div>
+    <div class="row" id="instPortRow" hidden>
+      <label><span data-i18n="instPort"></span> <select id="instPort"></select></label>
+      <button id="instPortOk">OK</button>
+    </div>
+    <progress id="instProgress" max="100" value="0" hidden></progress>
+    <pre id="instLog"></pre>
+    <div class="row" id="instWifiRow" hidden>
+      <label><span data-i18n="instNetwork"></span> <select id="instSsid"></select></label>
+      <label><span data-i18n="instPassword"></span> <input id="instPass" type="password" size="18"></label>
+      <button id="instWifiOk" data-i18n="instConnect"></button>
+    </div>
+    <div class="row end">
+      <button id="instStart"></button>
+      <button id="instClose" data-i18n="instClose"></button>
+    </div>
+  </dialog>
 
   <main id="screens"></main>
 
@@ -48,5 +72,6 @@
   <script src="../../dist/renderer/i18n.js"></script>
   <script src="../../dist/renderer/template.js"></script>
   <script src="../../dist/renderer/renderer.js"></script>
+  <script src="../../dist/renderer/installer.js"></script>
 </body>
 </html>

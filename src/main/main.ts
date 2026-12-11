@@ -406,6 +406,25 @@ function setAutostart(on: boolean): void {
 
 const ICON_FILE = path.join(ROOT, 'assets', 'icon.ico');
 
+/** Answer to the window's request for a USB port (Web Serial), until the user picked one. */
+let serialChoice: ((portId: string) => void) | undefined;
+
+/** Firmware for the station installer: station/firmware in the repository, station-firmware next to the packaged app. */
+function stationFirmware(): { manifest: any; files: Record<string, Uint8Array> } | null {
+  // (the development start also counts as packaged: its Electron executable is renamed)
+  const dir = [path.join(process.resourcesPath, 'station-firmware'), path.join(ROOT, 'station', 'firmware')]
+    .find((d) => fs.existsSync(path.join(d, 'manifest.json')));
+  if (!dir) return null;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    const files: Record<string, Uint8Array> = {};
+    for (const f of fs.readdirSync(dir)) if (f.endsWith('.bin')) files[f] = fs.readFileSync(path.join(dir, f));
+    return { manifest, files };
+  } catch {
+    return null;
+  }
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     show: !START_HIDDEN,
@@ -423,6 +442,12 @@ function createWindow(): void {
     },
   });
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
+  // Station installer: the window writes the firmware over USB (Web Serial); the user picks the port in the window
+  win.webContents.session.on('select-serial-port', (event, ports, _wc, callback) => {
+    event.preventDefault();
+    serialChoice = callback;
+    send('serialPorts', ports.map((p) => ({ id: p.portId, name: p.displayName || p.portName, port: p.portName, vendor: p.vendorId ?? '' })));
+  });
   win.webContents.on('console-message', (e) => {
     if (e.level === 'warning' || e.level === 'error') console.error(`[window] ${e.message}`);
   });
@@ -500,6 +525,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
     ipcMain.handle('stationStatus', () => station.relabel());
+    ipcMain.handle('stationFirmware', () => stationFirmware());
+    ipcMain.handle('serialChoose', (_e, portId: string) => {
+      serialChoice?.(portId);
+      serialChoice = undefined;
+    });
     ipcMain.handle('stationTemplate', (_e, lcd: number, bytes: Uint8Array | null) => station.setTemplate(lcd, bytes ? Buffer.from(bytes) : null));
     ipcMain.handle('saveConfig', (_e, next: Config) => saveConfig(next));
     // Light setting for the UI; taken from the device the first time
