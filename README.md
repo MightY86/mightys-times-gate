@@ -336,6 +336,8 @@ Claude widgets and the ambient light.
 
 ## Ambient light
 
+<img width="420" src="docs/light.png" alt="The Light window: color, brightness, effect and the colors per Claude state">
+
 **Light …** controls the Times Gate's side RGB lighting: on/off, color, brightness, effect (0–11) and
 automatic color cycling. On first start the app takes over the device's current setting.
 
@@ -347,6 +349,8 @@ state an agent reports to it with `GET http://timesgate.local/mood?m=coding` (`t
 `waiting`, `done`, empty = none), as long as **follows Claude** is on.
 
 ## Night mode
+
+<img width="420" src="docs/night.png" alt="The Night window: Mon–Fri 00:00–08:00 and Sat–Sun 02:30–10:00">
 
 **Night …** switches the screens off (or dims them) and the ambient light off at set times. Every time span has its
 own weekdays, e.g. Mon–Fri 00:00–08:00 and Sat–Sun 02:30–10:00. A span past midnight belongs to the day it starts on:
@@ -365,6 +369,8 @@ also shows the station's state on its display). ESP32-S2/S3/C3 are not supported
 about 2 MB of content, with 16 MB about 10 MB.
 
 **Setup:**
+
+<img width="420" src="docs/station.png" alt="The Station window: use the station, its address, display brightness, Install and WiFi">
 
 1. Open **Station …** at the top of the app and tick **Use an ESP32 station**.
 2. Connect the board over USB, click **Install …**, choose the board type and **Install**, then pick its USB port.

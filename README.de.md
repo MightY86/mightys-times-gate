@@ -342,6 +342,8 @@ von den Claude-Widgets und vom Umgebungslicht.
 
 ## Umgebungslicht
 
+<img width="420" src="docs/light.png" alt="Das Fenster Licht: Farbe, Helligkeit, Effekt und die Farben je Claude-Zustand">
+
 **Licht …** steuert die seitliche RGB-Beleuchtung der Times Gate: an/aus, Farbe, Helligkeit, Effekt (0–11)
 und automatischen Farbwechsel. Beim ersten Start übernimmt die App die Einstellung vom Gerät.
 
@@ -353,6 +355,8 @@ Zustands, den ein Agent ihr mit `GET http://timesgate.local/mood?m=coding` melde
 `waiting`, `done`, leer = keiner), solange **folgt Claude** an ist.
 
 ## Nachtmodus
+
+<img width="420" src="docs/night.png" alt="Das Fenster Nacht: Mo–Fr 00:00–08:00 und Sa–So 02:30–10:00">
 
 **Nacht …** schaltet zu festen Zeiten die Screens aus (oder dimmt sie) und das Umgebungslicht ab. Jeder Zeitraum hat
 eigene Wochentage, z. B. Mo–Fr 00:00–08:00 und Sa–So 02:30–10:00. Ein Zeitraum über Mitternacht gehört zu dem Tag, an
@@ -372,6 +376,8 @@ T-Display (das zusätzlich den Zustand der Station auf seinem Display zeigt). ES
 unterstützt. Mit 4 MB ist Platz für etwa 2 MB Inhalte, mit 16 MB für etwa 10 MB.
 
 **Einrichten:**
+
+<img width="420" src="docs/station.png" alt="Das Fenster Station: Station verwenden, Adresse, Display-Helligkeit, Installieren und WLAN">
 
 1. Oben in der App **Station …** öffnen und **ESP32-Station verwenden** anhaken.
 2. Das Board per USB anschließen, **Installieren …** klicken, den Board-Typ wählen und **Installieren**, dann seinen
