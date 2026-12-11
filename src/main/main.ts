@@ -614,6 +614,17 @@ if (!app.requestSingleInstanceLock()) {
         return new TextDecoder('utf-8').decode(bytes);
       }
     });
+    // Reachability of a website (website widget): status code and response time
+    ipcMain.handle('httpStatus', async (_e, url: string) => {
+      const t = Date.now();
+      try {
+        const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'MightYs-TimesGate' } });
+        res.body?.cancel().catch(() => undefined);
+        return { ok: res.status >= 200 && res.status < 400, status: res.status, ms: Date.now() - t, error: '' };
+      } catch (e: any) {
+        return { ok: false, status: 0, ms: Date.now() - t, error: String(e.cause?.code ?? e.message ?? e) };
+      }
+    });
     ipcMain.handle('sysInfo', () => sysInfo());
     ipcMain.handle('temps', () => readTemps());
     ipcMain.handle('openWidgets', () => shell.openPath(WIDGET_DIR));

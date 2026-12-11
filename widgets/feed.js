@@ -172,12 +172,31 @@ function background(g, ctx, label, page, pages, neon) {
     g.fillStyle = '#9a9ca5';
     g.fillText(label.toUpperCase().slice(0, 18), 6, 6);
   }
+  indicators(g, page, pages, neon);
+}
+
+/** Page indicator at the top right. */
+function indicators(g, page, pages, neon) {
   for (let p = 0; p < pages; p++) {
     const on = p === page;
     g.fillStyle = on ? (neon ? CYAN : '#fff') : (neon ? '#16303a' : '#33353d');
     if (neon && on) glow(g, CYAN, 6);
     g.fillRect(122 - (pages - p) * 8, 10, 6, 4);
     glow(g, 'transparent', 0);
+  }
+}
+
+/** Separators and number bars of the three headline blocks (as in renderPage). */
+function blocks(g, neon) {
+  const block = AREA_H / PER_PAGE;
+  for (let j = 0; j < PER_PAGE; j++) {
+    const y = AREA_Y + Math.round(j * block);
+    if (j > 0) {
+      g.fillStyle = neon ? 'rgba(0,240,255,0.25)' : '#33353d';
+      for (let x = 8; x < 120; x += 4) g.fillRect(x, y, 2, 1);
+    }
+    g.fillStyle = neon ? PINK : '#9a9ca5';
+    g.fillRect(5, y + 3, 2, block - 6);
   }
 }
 
@@ -235,6 +254,43 @@ export default {
     if (s.feed) return JSON.stringify(s.feed);
     if (s.error) return `error:${s.error}`;
     return 'loading';
+  },
+
+  /**
+   * Live on the station: it fetches the feed itself and shows one page of three headlines every 10 seconds
+   * (as still images; the slide animation stays with the app).
+   */
+  station(g, ctx) {
+    const feed = ctx.state.feed;
+    const url = String(ctx.options.url ?? '').trim();
+    if (!feed || !url || !feed.items.length) return null;
+    const neon = ctx.options.theme !== 'Simple';
+    const name = String(ctx.options.title || '') || feed.title || 'FEED';
+    const keys = [];
+    for (let n = 1; n <= PAGES; n++) for (let p = 0; p < n; p++) keys.push(`${p}/${n}`);
+    const block = AREA_H / PER_PAGE;
+    const initial = {};
+    for (let i = 0; i < PER_PAGE * PAGES; i++) initial[`items.${i}`] = feed.items[i] ?? '';
+    return {
+      background: (g) => {
+        background(g, ctx, name, -1, 0, neon);
+        blocks(g, neon);
+      },
+      overlay: neon ? scanlines : undefined,
+      sprites: [{
+        x: 80, y: 0, w: 48, h: 22, by: 'page', keys,
+        draw: (g, i) => { const [p, n] = keys[i].split('/').map(Number); if (n > 1) indicators(g, p, n, neon); },
+      }],
+      items: Array.from({ length: PER_PAGE }, (_, j) => ({
+        x: 10, w: 112, lines: 3, lineHeight: 10.5,
+        runs: [{ text: `{page.${j}}`, font: `bold 10px "${ctx.font}"`, color: neon ? '#e8f8ff' : '#fff', baseline: 'top', y: AREA_Y + Math.round(j * block) + 2 }],
+      })),
+      sources: [{
+        name: 'feed', type: 'rss', url, count: PER_PAGE * PAGES,
+        every: Math.max(5, Number(ctx.options.refreshMinutes) || 10) * 60, initial: { ...initial, at: Math.floor(ctx.state.at / 1000) },
+      }],
+      page: { list: 'feed.items', per: PER_PAGE, max: PAGES, every: 10 },
+    };
   },
 
   drawFrame(g, ctx, state, k) {

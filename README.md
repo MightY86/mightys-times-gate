@@ -3,7 +3,7 @@
 **English** | [Deutsch](README.de.md)
 
 Desktop app (Electron + TypeScript) for the **Divoom Times Gate 2**: each of the five 128×128 screens gets a widget –
-clock, system load, temperatures, Git status, feed reader, GIFs, videos or your own widget written in a few lines.
+clock, system load, temperatures, Git status, feed reader, website status, GIFs, videos or your own widget written in a few lines.
 It also controls the ambient light and shows what [Claude Code](https://claude.com/claude-code) is doing right now.
 
 ![MightY's Times Gate: preview of the five screens with Claude status, Claude NPC, feed reader, clock and Git repo](docs/screenshot.png)
@@ -36,7 +36,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - GIF and video files (crop region selectable with the mouse, videos can span two screens)
 - Ambient light: color, brightness, effect – optionally following the Claude status
 - Keeps running in the notification area, optional Windows autostart
-- Optional ESP32 station that keeps the screens supplied while the PC is off
+- Optional ESP32 station that keeps the screens supplied while the PC is off, with clock, feed, GitHub repo and website status kept live
 
 ## Requirements
 
@@ -138,6 +138,8 @@ Themes *Cyberpunk* (left) and *Simple* (right).
 
 A local repository: name, owner, last commit and its age, outgoing, incoming and uncommitted changes. Fetches from the remote at a set interval. The status light (Cyberpunk) or header (Simple) turns green when everything is pushed and committed.
 
+Live on the [ESP32 station](#esp32-station-optional) (only for repos on GitHub): the station asks GitHub every 10 minutes for the last commit of the branch and the result of the latest Actions run, which the footer shows instead of the local changes. GitHub allows 60 such requests per hour without signing in.
+
 Themes *Cyberpunk* (left) and *Simple* (right).
 
 <br clear="right">
@@ -147,6 +149,18 @@ Themes *Cyberpunk* (left) and *Simple* (right).
 <img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feed Reader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feed Reader, Cyberpunk">
 
 The latest 9 headlines of an Atom or RSS feed (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 per page. The page changes are part of the animation, so the app only sends when there are new headlines.
+
+Live on the [ESP32 station](#esp32-station-optional): the station fetches the feed itself and shows the next page every 10 seconds, without the slide animation.
+
+Themes *Cyberpunk* (left) and *Simple* (right).
+
+<br clear="right">
+
+### Website Status
+
+<img align="right" width="128" src="docs/widgets/website-status-simple.png" alt="Website Status, Simple"> <img align="right" width="128" src="docs/widgets/website-status-cyberpunk.png" alt="Website Status, Cyberpunk">
+
+Whether a website is reachable: online/offline, HTTP status, response time and the time of the last check. Also runs live on the [ESP32 station](#esp32-station-optional), which then checks the address itself.
 
 Themes *Cyberpunk* (left) and *Simple* (right).
 
@@ -261,6 +275,7 @@ export default {
 | `git(folder, fetchMinutes)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
 | `claude` | `{ state, activity, step, project, tool }` – what Claude Code is doing right now |
 | `fetchText(url)`, `fetchJson(url)` | web requests without CORS restrictions, character set is detected |
+| `httpStatus(url)` | `{ ok, status, ms, error }` – reachability of a web address (status 0 = no answer) |
 | `wrap(text, width)` | wrap text into lines |
 
 ### Live on the ESP32 station
@@ -290,6 +305,17 @@ station(g, ctx) {
 Placeholders: `{HH}` `{H}` hour, `{hh}` hour 1–12, `{mm}` minute, `{DD}` `{D}` day, `{MM}` `{M}` month, `{YYYY}`,
 `{WW}` calendar week, plus the names of `lists`. `by` picks a list entry or sprite variant: `weekday` (Sunday = 0),
 `month`, `ampm`, `hour`, `minute`, `m5` (minute / 5). The station uses the PC's time zone including daylight saving time.
+
+Placeholders for data the station fetches itself: `sources` lists web addresses with the type `json` (values from
+paths in the answer, e.g. `0.commit.message`), `rss` (`{feed.items.0}` … headlines of an RSS or Atom feed) or
+`status` (`ok` = `up`/`down`, `code`, `ms`). Every source also has `{name.at}`, the time of the last fetch. `initial`
+holds the values the app has right now, so the first image is complete. `by: '@ci.state'` with `keys` picks colors
+(`choose`), list entries or sprite variants by a value. Items with `w` are cut with "…", with `lines` and
+`lineHeight` they are wrapped. `page: { list: 'feed.items', per: 3, max: 3, every: 10 }` pages through a list as
+`{page.0}` … `{page.2}`, with `by: 'page'` (`'0/3'`, `'1/3'`, …) for a page indicator. Examples: `widgets/feed.js`,
+`widgets/git-status.js`, `widgets/website.js`.
+
+`station()` may be `async` and return `null` while the widget has no data yet; the app tries again every 30 seconds.
 
 ## Claude Code integration
 
@@ -323,12 +349,14 @@ firmware is in [`station/`](station/README.md).
   to the Times Gate. When the app comes back, the station finishes its current command and the app sends all screens again.
 - Enter the station's address (e.g. `timesgate.local`) in the **Station** row. Each screen then gets a **PC off**
   choice:
-  - **live** – the station draws the widget itself and keeps it current, e.g. the clock (for widgets that
-    [support it](#live-on-the-esp32-station); currently the clock)
+  - **live** – the station draws the widget itself and keeps it current (for widgets that
+    [support it](#live-on-the-esp32-station): clock, Git repo on GitHub, feed reader, website status). It fetches
+    feeds, GitHub and websites itself while the PC is off.
   - **last content** – the app uploads what it last showed there, at most every 10 minutes and when quitting
   - **leave alone**
 
-Animations larger than 2 MB stay on the PC; uploads to the station run at about 30 kB/s.
+Animations larger than 2 MB stay on the PC; uploads to the station run at about 30 kB/s. The station does not check
+the certificates of HTTPS addresses (too little memory for a certificate store), so it only reads public data.
 
 ## Autostart
 

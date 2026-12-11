@@ -3,7 +3,7 @@
 [English](README.md) | **Deutsch**
 
 Desktop-App (Electron + TypeScript) für die **Divoom Times Gate 2**: Jeder der fünf 128×128-Screens bekommt ein Widget –
-Uhr, Systemauslastung, Temperaturen, Git-Status, Feedreader, GIFs, Videos oder ein eigenes, in wenigen Zeilen
+Uhr, Systemauslastung, Temperaturen, Git-Status, Feedreader, Website-Status, GIFs, Videos oder ein eigenes, in wenigen Zeilen
 geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anzeige dessen, was
 [Claude Code](https://claude.com/claude-code) gerade tut.
 
@@ -37,7 +37,7 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 - GIF- und Video-Dateien (Ausschnitt per Maus wählbar, Videos auch über zwei Screens)
 - Umgebungslicht: Farbe, Helligkeit, Effekt – auf Wunsch passend zum Claude-Status
 - Läuft im Infobereich weiter, optional mit Windows-Autostart
-- Optionale ESP32-Station, die die Screens weiter beliefert, während der PC aus ist
+- Optionale ESP32-Station, die die Screens weiter beliefert, während der PC aus ist – Uhr, Feed, GitHub-Repo und Website-Status bleiben live
 
 ## Voraussetzungen
 
@@ -141,6 +141,8 @@ Themes *Cyberpunk* (links) und *Simple* (rechts).
 
 Ein lokales Repository: Name, Besitzer, letzter Commit und sein Alter, ausgehende, eingehende und nicht committete Änderungen. Holt in einstellbarem Abstand vom Remote ab. Die Statuslampe (Cyberpunk) bzw. der Kopfbalken (Simple) wird grün, wenn alles gepusht und committet ist.
 
+Live auf der [ESP32-Station](#esp32-station-optional) (nur für Repos auf GitHub): Die Station fragt GitHub alle 10 Minuten nach dem letzten Commit des Branches und dem Ergebnis des letzten Actions-Laufs, den die Fußzeile statt der lokalen Änderungen zeigt. GitHub erlaubt ohne Anmeldung 60 solcher Abrufe pro Stunde.
+
 Themes *Cyberpunk* (links) und *Simple* (rechts).
 
 <br clear="right">
@@ -150,6 +152,18 @@ Themes *Cyberpunk* (links) und *Simple* (rechts).
 <img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feedreader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feedreader, Cyberpunk">
 
 Die neuesten 9 Überschriften eines Atom- oder RSS-Feeds (RSS 0.91/0.92/1.0/2.0, Atom 1.0), 3 pro Seite. Die Seitenwechsel stecken in der Animation, die App sendet daher nur bei neuen Überschriften.
+
+Live auf der [ESP32-Station](#esp32-station-optional): Die Station holt den Feed selbst und zeigt alle 10 Sekunden die nächste Seite, ohne die Schiebe-Animation.
+
+Themes *Cyberpunk* (links) und *Simple* (rechts).
+
+<br clear="right">
+
+### Website-Status
+
+<img align="right" width="128" src="docs/widgets/website-status-simple.png" alt="Website-Status, Simple"> <img align="right" width="128" src="docs/widgets/website-status-cyberpunk.png" alt="Website-Status, Cyberpunk">
+
+Ob eine Website erreichbar ist: online/offline, HTTP-Status, Antwortzeit und Uhrzeit der letzten Prüfung. Läuft auch live auf der [ESP32-Station](#esp32-station-optional), die die Adresse dann selbst prüft.
 
 Themes *Cyberpunk* (links) und *Simple* (rechts).
 
@@ -264,6 +278,7 @@ export default {
 | `git(folder, fetchMinutes)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
 | `claude` | `{ state, activity, step, project, tool }` – was Claude Code gerade tut |
 | `fetchText(url)`, `fetchJson(url)` | Web-Abrufe ohne CORS-Einschränkung, Zeichensatz wird erkannt |
+| `httpStatus(url)` | `{ ok, status, ms, error }` – Erreichbarkeit einer Web-Adresse (Status 0 = keine Antwort) |
 | `wrap(text, width)` | Text in Zeilen umbrechen |
 
 ### Live auf der ESP32-Station
@@ -294,6 +309,18 @@ Platzhalter: `{HH}` `{H}` Stunde, `{hh}` Stunde 1–12, `{mm}` Minute, `{DD}` `{
 `{WW}` Kalenderwoche, dazu die Namen der `lists`. `by` wählt einen Listeneintrag oder eine Sprite-Variante: `weekday`
 (Sonntag = 0), `month`, `ampm`, `hour`, `minute`, `m5` (Minute / 5). Die Station rechnet mit der Zeitzone des PCs
 samt Sommerzeit.
+
+Platzhalter für Daten, die die Station selbst abruft: `sources` nennt Web-Adressen mit dem Typ `json` (Werte aus Pfaden
+in der Antwort, z. B. `0.commit.message`), `rss` (`{feed.items.0}` … Überschriften eines RSS- oder Atom-Feeds) oder
+`status` (`ok` = `up`/`down`, `code`, `ms`). Jede Quelle hat zusätzlich `{name.at}`, die Uhrzeit des letzten Abrufs.
+`initial` enthält die Werte, die die App gerade hat, damit schon das erste Bild vollständig ist. `by: '@ci.state'` mit
+`keys` wählt Farben (`choose`), Listeneinträge oder Sprite-Varianten nach einem Wert. Items mit `w` werden mit „…“
+gekürzt, mit `lines` und `lineHeight` umgebrochen. `page: { list: 'feed.items', per: 3, max: 3, every: 10 }` blättert
+eine Liste als `{page.0}` … `{page.2}` durch, mit `by: 'page'` (`'0/3'`, `'1/3'`, …) für eine Seitenanzeige.
+Beispiele: `widgets/feed.js`, `widgets/git-status.js`, `widgets/website.js`.
+
+`station()` darf `async` sein und `null` liefern, solange das Widget noch keine Daten hat; die App versucht es alle 30
+Sekunden erneut.
 
 ## Claude-Code-Anbindung
 
@@ -328,12 +355,15 @@ Firmware liegt in [`station/`](station/README.md).
   alle Screens neu.
 - In der Zeile **Station** die Adresse eintragen (z. B. `timesgate.local`). Jeder Screen bekommt dann die Auswahl
   **PC aus**:
-  - **live** – die Station zeichnet das Widget selbst und hält es aktuell, z. B. die Uhr (bei Widgets, die das
-    [unterstützen](#live-auf-der-esp32-station); bisher die Uhr)
+  - **live** – die Station zeichnet das Widget selbst und hält es aktuell (bei Widgets, die das
+    [unterstützen](#live-auf-der-esp32-station): Uhr, Git-Repo auf GitHub, Feedreader, Website-Status). Feeds,
+    GitHub und Websites ruft sie selbst ab, während der PC aus ist.
   - **letzter Inhalt** – die App lädt hoch, was sie dort zuletzt gezeigt hat, höchstens alle 10 Minuten und beim Beenden
   - **nicht anfassen**
 
-Animationen über 2 MB bleiben auf dem PC; das Hochladen zur Station schafft etwa 30 kB/s.
+Animationen über 2 MB bleiben auf dem PC; das Hochladen zur Station schafft etwa 30 kB/s. Die Station prüft die
+Zertifikate von HTTPS-Adressen nicht (zu wenig Speicher für einen Zertifikatspeicher), sie liest daher nur öffentliche
+Daten.
 
 ## Autostart
 

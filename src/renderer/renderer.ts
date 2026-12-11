@@ -39,7 +39,7 @@ interface WidgetModule {
    */
   gifs?: Record<string, string>;
   /** Building blocks for the ESP32 station, which then draws the widget itself while the PC is off (see template.ts). */
-  station?(g: CanvasRenderingContext2D, ctx: WidgetContext): StationTemplate;
+  station?(g: CanvasRenderingContext2D, ctx: WidgetContext): StationTemplate | null | Promise<StationTemplate | null>;
 }
 
 interface WidgetContext {
@@ -61,6 +61,8 @@ interface WidgetContext {
   sys: { cpu: number; memUsed: number; memTotal: number };
   fetchText(url: string): Promise<string>;
   fetchJson(url: string): Promise<any>;
+  /** Reachability of a web address: { ok, status, ms, error } (status 0 = no answer). */
+  httpStatus(url: string): Promise<{ ok: boolean; status: number; ms: number; error: string }>;
   /** CPU and GPU temperature in °C: { cpu, cpuSource: 'lhm' | 'acpi', gpu, gpuName, gpuLoad, gpuFan, gpuPower }. */
   temps(): Promise<any>;
   /** Status of a local Git repo; fetchMinutes > 0 fetches from the remote at most that often. */
@@ -197,17 +199,22 @@ function syncIdle(slot: Slot): void {
 }
 
 let templateTimer = 0;
+/** Screens whose widget could be live but had no data yet (e.g. the feed is still loading). */
+const templateMissing = new Set<number>();
 /** Build the station's building blocks of all screens shown live (the main process only uploads changed ones). */
 function scheduleTemplates(): void {
   clearTimeout(templateTimer);
-  templateTimer = window.setTimeout(() => {
+  templateTimer = window.setTimeout(async () => {
     if (!config.station?.address) return;
     for (const slot of slots) {
       let bytes: Uint8Array | null = null;
       if (slot.mod?.station && idleOf(slot) === 'live') {
         try {
           const g = canvas2d(SIZE, SIZE);
-          bytes = buildStationTemplate(slot.mod.station(g, makeContext(slot, g)));
+          const tpl = await slot.mod.station(g, makeContext(slot, g));
+          if (tpl) bytes = buildStationTemplate(tpl);
+          if (tpl) templateMissing.delete(slot.index);
+          else templateMissing.add(slot.index);
         } catch (e: any) {
           console.error(`Screen ${slot.index + 1}: station building blocks failed: ${e.message ?? e}`);
         }
@@ -406,6 +413,7 @@ function makeContext(slot: Slot, g: CanvasRenderingContext2D = slot.g): WidgetCo
     sys,
     fetchText: (url) => api.fetchText(url),
     fetchJson: async (url) => JSON.parse(await api.fetchText(url)),
+    httpStatus: (url) => api.httpStatus(url),
     git: (dir, fetchMinutes = 0) => api.gitInfo(dir, fetchMinutes),
     temps: () => api.temps(),
     wrap: (text, maxWidth) => wrapText(g, text, maxWidth),
@@ -1256,6 +1264,12 @@ async function init(): Promise<void> {
   setupLight();
   setupStation();
   scheduleTemplates();
+  // Widgets whose data was still loading get their building blocks as soon as it is there;
+  // all others are refreshed every 10 minutes (only changed files are uploaded)
+  let ticks = 0;
+  setInterval(() => {
+    if (templateMissing.size || ++ticks % 20 === 0) scheduleTemplates();
+  }, 30000);
 
   const pollSys = async () => { sys = await api.sysInfo(); };
   pollSys();

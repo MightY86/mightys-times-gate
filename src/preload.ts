@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('tg', {
   discover: () => ipcRenderer.invoke('discover'),
   setBrightness: (v: number) => ipcRenderer.invoke('setBrightness', v),
   fetchText: (url: string) => ipcRenderer.invoke('fetchText', url),
+  httpStatus: (url: string) => ipcRenderer.invoke('httpStatus', url),
   sysInfo: () => ipcRenderer.invoke('sysInfo'),
   temps: () => ipcRenderer.invoke('temps'),
   openWidgets: () => ipcRenderer.invoke('openWidgets'),

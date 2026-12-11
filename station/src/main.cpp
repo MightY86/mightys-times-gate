@@ -205,9 +205,28 @@ static uint32_t nextPicId() {
 
 // Image of the live widgets (128*128, blue/green/red), created on first use
 static uint8_t* frame = nullptr;
+// Sources, fetched data and paging of the live widget on each screen
+static TplState tpl[LCD_COUNT];
+static uint32_t tplKey[LCD_COUNT];
+
+/** Makes sure tpl[lcd] belongs to the screen's current .tgt file. */
+static bool ensureTpl(int lcd) {
+  if (!slotFile[lcd].endsWith(".tgt")) return false;
+  String path = "/m/" + slotFile[lcd];
+  if (tpl[lcd].file == path) return true;
+  String err;
+  if (!loadTemplateInfo(path, tpl[lcd], err)) {
+    tpl[lcd] = TplState();
+    slotMsg[lcd] = err;
+    return false;
+  }
+  tplKey[lcd] = 0;
+  Serial.printf("Screen %d: live widget %s, %u sources\n", lcd + 1, slotFile[lcd].c_str(), (unsigned)tpl[lcd].sources.size());
+  return true;
+}
 
 /** Renders a live widget (.tgt) and encodes it as JPEG; the caller frees the result. */
-static uint8_t* renderJpeg(const String& name, size_t& size, String& err) {
+static uint8_t* renderJpeg(const String& name, const TplState& st, size_t& size, String& err) {
   size = 0;
   if (!timeKnown()) {
     err = "no time yet";
@@ -219,7 +238,7 @@ static uint8_t* renderJpeg(const String& name, size_t& size, String& err) {
     err = "out of memory";
     return nullptr;
   }
-  if (!renderTemplate("/m/" + name, time(nullptr), frame, err)) {
+  if (!renderTemplate("/m/" + name, time(nullptr), st, frame, err)) {
     free(out);
     return nullptr;
   }
@@ -260,7 +279,8 @@ static void sendSlot(int lcd) {
   String body, err;
   if (name.endsWith(".tgt")) {
     size_t size;
-    uint8_t* jpeg = renderJpeg(name, size, err);
+    if (!ensureTpl(lcd)) return;
+    uint8_t* jpeg = renderJpeg(name, tpl[lcd], size, err);
     if (!jpeg) {
       slotMsg[lcd] = err;
       return;
@@ -369,6 +389,19 @@ static void handleStatus() {
   for (int i = 0; i < LCD_COUNT; i++) {
     j += "{\"f\":\"" + slotFile[i] + "\",\"msg\":\"" + (pendSlot[i] ? String("waiting") : slotMsg[i]) + "\"}";
     if (i < LCD_COUNT - 1) j += ",";
+  }
+  j += "],\"sources\":[";
+  bool firstSrc = true;
+  for (int i = 0; i < LCD_COUNT; i++) {
+    if (tpl[i].file != "/m/" + slotFile[i]) continue;
+    for (const TplSource& src : tpl[i].sources) {
+      if (!firstSrc) j += ",";
+      firstSrc = false;
+      String e = src.error;
+      e.replace("\"", "'");
+      j += "{\"lcd\":" + String(i) + ",\"name\":\"" + src.name + "\",\"fetched\":" + (src.fetched ? "true" : "false") +
+           ",\"ago\":" + String(src.lastMs ? (millis() - src.lastMs) / 1000 : -1) + ",\"error\":\"" + e + "\"}";
+    }
   }
   j += "],\"files\":[";
   File dir = LittleFS.open("/m");
@@ -545,7 +578,11 @@ static void handleRender() {
   if (!name.endsWith(".tgt") || name.indexOf('/') >= 0) return sendJson(400, "{\"error\":\"f must be a .tgt file\"}");
   size_t size;
   String err;
-  uint8_t* jpeg = renderJpeg(name, size, err);
+  TplState st;
+  int lcd = -1;
+  for (int i = 0; i < LCD_COUNT; i++) if (slotFile[i] == name && ensureTpl(i)) lcd = i;
+  if (lcd < 0 && !loadTemplateInfo("/m/" + name, st, err)) return sendJson(500, "{\"error\":\"" + err + "\"}");
+  uint8_t* jpeg = renderJpeg(name, lcd >= 0 ? tpl[lcd] : st, size, err);
   if (!jpeg) return sendJson(500, "{\"error\":\"" + err + "\"}");
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "image/jpeg", (const char*)jpeg, size);
@@ -701,11 +738,39 @@ void loop() {
 
   if (pcMode && millis() - pcSeenMs > pcTtlMs) enterIdle("no word from the PC");
 
-  // Live widgets get a new image every minute
-  static time_t lastMinute = 0;
-  if (timeKnown() && time(nullptr) / 60 != lastMinute) {
-    lastMinute = time(nullptr) / 60;
-    for (int i = 0; i < LCD_COUNT; i++) if (slotFile[i].endsWith(".tgt")) pendSlot[i] = true;
+  // Live widgets: a new image every minute (feed: every page), and when their data changed
+  if (timeKnown()) {
+    time_t now = time(nullptr);
+    for (int i = 0; i < LCD_COUNT; i++) {
+      if (!ensureTpl(i)) continue;
+      uint32_t every = tpl[i].perPage ? tpl[i].pageS : tpl[i].refreshS;
+      uint32_t key = (uint32_t)(now / max<uint32_t>(1, every)) * 1000 + tpl[i].version % 1000;
+      if (key != tplKey[i]) {
+        tplKey[i] = key;
+        pendSlot[i] = true;
+      }
+    }
+  }
+
+  // In idle mode the live widgets fetch their data themselves (one source per pass, the PC has it otherwise)
+  if (!pcMode && !working && WiFi.status() == WL_CONNECTED) {
+    bool done = false;
+    for (int i = 0; i < LCD_COUNT && !done; i++) {
+      if (!slotFile[i].endsWith(".tgt") || tpl[i].file != "/m/" + slotFile[i]) continue;
+      for (TplSource& src : tpl[i].sources) {
+        if (src.lastMs && millis() - src.lastMs < src.everyMs) continue;
+        String err;
+        uint32_t t0 = millis();
+        bool changed = fetchSource(src, tpl[i], err);
+        Serial.printf("Screen %d: %s %s (%u ms, free heap %u)\n", i + 1, src.name.c_str(),
+                      err.length() ? err.c_str() : changed ? "new data" : "unchanged", (unsigned)(millis() - t0), ESP.getFreeHeap());
+        // after an error try again in two minutes
+        if (err.length() && src.everyMs > 120000) src.lastMs = millis() - src.everyMs + 120000;
+        src.error = err;
+        done = true;
+        break;
+      }
+    }
   }
 
   // Work through the jobs from the web server and the buttons one after another.
