@@ -580,6 +580,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => win?.show());
+  app.on('child-process-gone', (_event, details) => {
+    if (details.type !== 'GPU' || details.reason === 'clean-exit' || quitting) return;
+    logStart('GPU process lost: ' + details.reason);
+    send('graphicsReset', null);
+  });
   let handedOver = false;
   app.on('before-quit', (e) => {
     quitting = true;
@@ -672,13 +677,6 @@ if (!app.requestSingleInstanceLock()) {
         if (gif.length > MAX_GIF_BYTES) {
           throw new Error(tr('gifTooLarge', (gif.length / 1048576).toFixed(1)));
         }
-        for (const key of media.keys()) if (key.startsWith(`s${lcd}-`)) media.delete(key);
-        const name = `s${lcd}-${Date.now()}.gif`;
-        media.set(name, gif);
-        const downloaded = new Promise<boolean>((resolve) => {
-          fetched.set(name, () => resolve(true));
-          setTimeout(() => resolve(false), 30000);
-        });
         if (syncWith) {
           // Second half of a two-screen video: start exactly a multiple of the loop length after the first,
           // then both screens run in sync.
@@ -688,17 +686,28 @@ if (!app.requestSingleInstanceLock()) {
           console.log(`[divoom] screen ${lcd + 1}: waiting ${wait} ms to sync (loop ${loop} ms, offset ${offset} ms)`);
           await new Promise((r) => setTimeout(r, wait));
         }
-        const startedAt = Date.now();
-        const played = await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`);
-        if (played.skipped) return { ok: true, ms: 0, startedAt };
-        // Only continue once the device has fully loaded the file and is playing it: if the next
-        // command (e.g. the second half of a two-screen video) comes too early, this screen gets stuck loading.
-        const ok = await downloaded;
-        fetched.delete(name);
-        if (!ok) throw new Error(tr('notFetched'));
+        const name = `s${lcd}-${crypto.randomUUID()}.gif`;
+        media.set(name, gif);
+        const downloaded = new Promise<void>(resolve => fetched.set(name, resolve));
+        let startedAt: number;
+        try {
+          const played = await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`, async () => {
+            // Start the timeout after dispatch, not while waiting behind other screens.
+            let timer: NodeJS.Timeout | undefined;
+            const timeout = new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error(tr('notFetched'))), 30000);
+            });
+            await Promise.race([downloaded, timeout]).finally(() => clearTimeout(timer));
+            await new Promise(r => setTimeout(r, 2000));
+          });
+          if (played.skipped) return { ok: true, ms: 0, startedAt: Date.now() };
+          startedAt = played.startedAt;
+        } finally {
+          fetched.delete(name);
+          media.delete(name);
+        }
         // The second half of a two-screen video only makes sense together with the first; the station shows single screens
         if (!syncWith) station.remember(lcd, 'gif', gif);
-        await new Promise((r) => setTimeout(r, 2000));
         console.log(`[divoom] screen ${lcd + 1}: animation, ${frames.length} frames, ${Math.round(gif.length / 1024)} kB (${Date.now() - t} ms)`);
         return { ok: true, ms: Date.now() - t, bytes: gif.length, startedAt };
       } catch (e: any) {

@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('tg', {
   pcNetworks: () => ipcRenderer.invoke('pcNetworks'),
   pcPassword: (ssid: string) => ipcRenderer.invoke('pcPassword', ssid),
   stationTemplate: (lcd: number, bytes: Uint8Array | null) => ipcRenderer.invoke('stationTemplate', lcd, bytes),
-  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll', cb: (payload: unknown) => void) => {
+  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll' | 'graphicsReset', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },
 });

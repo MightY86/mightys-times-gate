@@ -444,6 +444,7 @@ function hashBytes(bytes: Uint8ClampedArray): number {
 }
 
 function queueFrame(slot: Slot): void {
+  if (slot.g.isContextLost?.()) return;
   const hash = hashBytes(slot.g.getImageData(0, 0, SIZE, SIZE).data);
   if (hash === (slot.sendingHash ?? slot.sentHash)) {
     slot.pending = null; // compare with what will be on screen after the current upload
@@ -513,7 +514,7 @@ async function tick(slot: Slot, gen: number): Promise<void> {
   // while a widget waits for data in draw().
   const buffer = document.createElement('canvas');
   buffer.width = buffer.height = SIZE;
-  const g = buffer.getContext('2d')!;
+  const g = buffer.getContext('2d', { willReadFrequently: true })!;
   try {
     g.save();
     g.fillStyle = '#000';
@@ -521,6 +522,7 @@ async function tick(slot: Slot, gen: number): Promise<void> {
     await slot.mod.draw!(g, makeContext(slot, g));
     g.restore();
     if (slot.gen !== gen) return;
+    if (g.isContextLost()) throw new Error("Canvas context lost");
     slot.g.drawImage(buffer, 0, 0);
     queueFrame(slot);
   } catch (e: any) {
@@ -1038,6 +1040,51 @@ async function startGif(slot: Slot, gen: number): Promise<void> {
   else setStatus(slot, ui('sendFailed', res.error), true);
 }
 
+// A Windows graphics reset can leave an existing canvas permanently blank.
+// A new element also gets a fresh backing store when the old context never recovers.
+function replaceCanvas(slot: Slot): void {
+  const canvas = slot.canvas.cloneNode(false) as HTMLCanvasElement;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) return;
+  slot.canvas.replaceWith(canvas);
+  slot.canvas = canvas;
+  slot.g = g;
+  watchCanvas(canvas, slot.index);
+}
+
+let graphicsTimer = 0;
+function recoverGraphics(): void {
+  // A single reset may raise events on several canvases and the GPU process.
+  clearTimeout(graphicsTimer);
+  graphicsTimer = window.setTimeout(() => {
+    for (const slot of slots) replaceCanvas(slot);
+    for (const slot of slots) startSlot(slot);
+  }, 1000);
+}
+
+function watchCanvas(canvas: HTMLCanvasElement, i: number): void {
+  canvas.addEventListener('contextlost', recoverGraphics, { once: true });
+  // Crop: dragging pans, mouse wheel zooms (only if the widget provides slot.crop)
+  let drag: { x: number; y: number } | null = null;
+  const toPixels = () => SIZE / canvas.getBoundingClientRect().width;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!slots[i].crop) return;
+    drag = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag || !slots[i].crop) return;
+    slots[i].crop!((e.clientX - drag.x) * toPixels(), (e.clientY - drag.y) * toPixels(), 1);
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener('pointerup', () => (drag = null));
+  canvas.addEventListener('wheel', (e) => {
+    if (!slots[i].crop) return;
+    e.preventDefault();
+    slots[i].crop!(0, 0, e.deltaY < 0 ? 1.1 : 1 / 1.1);
+  }, { passive: false });
+}
+
 function buildScreens(): void {
   const host = $('screens');
   for (let i = 0; i < config.screens.length; i++) {
@@ -1048,25 +1095,7 @@ function buildScreens(): void {
       + `<select><option value="live" data-i18n="idleLive" data-i18n-title="idleLiveTitle" title="${ui('idleLiveTitle')}">${ui('idleLive')}</option><option value="last" data-i18n="idleLast">${ui('idleLast')}</option><option value="off" data-i18n="idleOff">${ui('idleOff')}</option></select></label>`;
     host.append(el);
     const canvas = el.querySelector('canvas')!;
-    // Crop: dragging pans, mouse wheel zooms (only if the widget provides slot.crop)
-    let drag: { x: number; y: number } | null = null;
-    const toPixels = () => SIZE / canvas.getBoundingClientRect().width;
-    canvas.addEventListener('pointerdown', (e) => {
-      if (!slots[i].crop) return;
-      drag = { x: e.clientX, y: e.clientY };
-      canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!drag || !slots[i].crop) return;
-      slots[i].crop!((e.clientX - drag.x) * toPixels(), (e.clientY - drag.y) * toPixels(), 1);
-      drag = { x: e.clientX, y: e.clientY };
-    });
-    canvas.addEventListener('pointerup', () => (drag = null));
-    canvas.addEventListener('wheel', (e) => {
-      if (!slots[i].crop) return;
-      e.preventDefault();
-      slots[i].crop!(0, 0, e.deltaY < 0 ? 1.1 : 1 / 1.1);
-    }, { passive: false });
+    watchCanvas(canvas, i);
     const slot: Slot = {
       index: i,
       canvas,
@@ -1149,6 +1178,7 @@ function setupStation(): void {
     showStation();
   };
   api.on('station', (text: string) => { info.textContent = stationOn() && config.station?.address ? text : ''; });
+  api.on('graphicsReset', recoverGraphics);
   // The station supplied the screens while the app was away (e.g. PC asleep): send everything again
   api.on('stationTakeover', () => { for (const slot of slots) startSlot(slot); });
   api.stationStatus();

@@ -45,6 +45,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Station {
   private contacted = false;
+  private lastHello = 0;
+  private lastAttempt = 0;
+  private heartbeat?: Promise<void>;
   private busy = false;
   private first?: Promise<void>;
   private timer?: NodeJS.Timeout;
@@ -132,8 +135,7 @@ export class Station {
     this.lastBase = this.base();
     this.first = this.beat();
     this.timer = setInterval(() => {
-      this.beat();
-      this.uploadDue(false);
+      void this.beat().then(() => this.uploadDue(false));
     }, BEAT_MS);
   }
 
@@ -143,10 +145,12 @@ export class Station {
     if (base !== this.lastBase) {
       const old = this.lastBase;
       this.lastBase = base;
+      await this.heartbeat;
       while (this.uploading) await sleep(200);
       // The old station must not take over while the app keeps running: it no longer shows anything
       if (old) await this.release(old);
       this.contacted = false;
+      this.lastHello = 0;
       this.busy = false;
       this.assigned = undefined;
       this.first = this.beat();
@@ -176,7 +180,14 @@ export class Station {
     return res.json();
   }
 
-  private async beat(): Promise<void> {
+  private beat(): Promise<void> {
+    if (!this.heartbeat) {
+      this.heartbeat = this.sendHello().finally(() => { this.heartbeat = undefined; });
+    }
+    return this.heartbeat;
+  }
+
+  private async sendHello(): Promise<void> {
     const base = this.base();
     if (!base) {
       this.setState('');
@@ -186,24 +197,30 @@ export class Station {
     if (this.uploading) return;
     try {
       const { deviceIp, picId } = this.config();
+      this.lastAttempt = Date.now();
       const q = new URLSearchParams({ ttl: String(TTL_S), pic: String(picId) });
       if (deviceIp) q.set('gate', deviceIp);
-      const j = await this.get(base, `/hello?${q}`, 4000);
-      const tookOver = j.was === 'idle' && this.contacted;
-      if (j.was === 'idle' && Number.isInteger(j.pic) && j.pic >= 0 && j.pic < 0xffffffff) this.onStationPicture(j.pic);
+      const j = await this.get(base, `/hello?${q}`, 8000);
+      if (base !== this.base()) return;
+      if (j.mode !== 'pc') throw new Error('Station did not confirm PC mode');
+      // The first /hello response after sleep may be lost even if the ESP32
+      // received it. In that case the next response already says "pc".
+      const expired = Date.now() - this.lastHello >= TTL_S * 1000;
+      const tookOver = this.contacted && (j.was === 'idle' || expired);
+      if ((j.was === 'idle' || expired) && Number.isInteger(j.pic) && j.pic >= 0 && j.pic < 0xffffffff) this.onStationPicture(j.pic);
       this.contacted = true;
+      this.lastHello = Date.now();
       this.busy = !!j.busy;
+      if (tookOver) {
+        // Settings and file sync can fail independently of a successful handover.
+        this.ready().then(() => this.onTakeover());
+      }
       if (j.cfg !== undefined) await this.syncSettings(base, String(j.cfg));
       if (!this.assigned) {
         const s = await this.get(base, '/status', 6000);
         this.assigned = (s.slots ?? []).map((x: any) => String(x.f ?? ''));
       }
       if (!this.uploading) this.setState('stationPc');
-      if (tookOver) {
-        // The station supplied the screens in the meantime (PC was asleep or offline): send everything again
-        console.log('[station] back from idle mode, sending all screens again');
-        this.ready().then(() => this.onTakeover());
-      }
     } catch {
       this.busy = false;
       this.setState('stationUnreachable');
@@ -214,6 +231,10 @@ export class Station {
   async ready(): Promise<void> {
     if (!this.base()) return;
     await this.first;
+    if (this.contacted && Date.now() - this.lastHello >= TTL_S * 1000) {
+      // Share a pending reconnect, but don't stall every frame if the station is offline.
+      if (this.heartbeat || Date.now() - this.lastAttempt >= BEAT_MS) await this.beat();
+    }
     const until = Date.now() + 30000;
     while (this.busy && Date.now() < until) {
       await sleep(1000);
@@ -260,7 +281,7 @@ export class Station {
   /** Bring the station up to date (force: also changed last images that were uploaded recently, e.g. when quitting). */
   private async uploadDue(force: boolean): Promise<void> {
     const base = this.base();
-    if (!base || this.uploading || !this.contacted || !this.assigned) return;
+    if (!base || this.uploading || this.heartbeat || this.busy || !this.contacted || !this.assigned) return;
     this.uploading = true;
     try {
       for (let lcd = 0; lcd < LCD_COUNT; lcd++) {
@@ -281,8 +302,13 @@ export class Station {
           if (!switched && (!s.changed || (!force && Date.now() - s.uploadedAt < UPLOAD_EVERY_MS))) continue;
           const data = s.data;
           await this.upload(base, lcd, s);
-          s.uploadedAt = Date.now();
-          if (s.data === data) s.changed = false;
+          // A moving widget may have replaced the snapshot during the upload.
+          // Preserve the cooldown even when a newer frame is already waiting.
+          const current = this.snapshots.get(lcd);
+          if (current?.name === s.name) {
+            current.uploadedAt = Date.now();
+            if (current.data === data) current.changed = false;
+          }
         }
       }
       this.setState('stationPc');
@@ -299,6 +325,7 @@ export class Station {
     clearInterval(this.timer);
     const base = this.base();
     if (!base) return;
+    await this.heartbeat;
     while (this.uploading) await sleep(200);
     await Promise.race([this.uploadDue(true), sleep(20000)]);
     await this.get(base, '/bye', 3000).catch(() => undefined);

@@ -41,46 +41,48 @@ export class Divoom {
   }
 
   /** Commands run strictly one after another – the device can't handle parallel uploads. */
-  command(body: object, timeoutMs = 8000, draw = false): Promise<any> {
+  private enqueue(draw: boolean, operation: () => Promise<any>): Promise<any> {
     const run = this.queue
       .then(() => Divoom.beforeCommand())
-      .then(() => {
-        if (draw && Divoom.drawPaused()) return { skipped: true };
-        // The station may report a higher ID during beforeCommand, after enqueueing.
-        if ('PicID' in body) {
-          this.picId = Math.max(this.picId, Math.floor(Date.now() / 1000));
-          body.PicID = this.picId++;
-        }
-        return this.post(body, timeoutMs);
-      });
+      .then(() => draw && Divoom.drawPaused() ? { skipped: true } : operation());
     // Breather after every command: uploads in quick succession have crashed the device.
     this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
     return run;
   }
 
+  command(body: object, timeoutMs = 8000): Promise<any> {
+    return this.enqueue(false, () => this.post(body, timeoutMs));
+  }
+
   /** Put a 128x128 JPEG (Base64) onto one of the 5 screens (0..4). */
   sendFrame(lcd: number, jpegBase64: string): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
-    return this.command(
-      {
+    return this.enqueue(true, () => {
+      // The station may report a higher ID during beforeCommand, after enqueueing.
+      this.picId = Math.max(this.picId, Math.floor(Date.now() / 1000));
+      return this.post({
         Command: 'Draw/SendHttpGif',
         LcdArray: lcdArray,
         PicNum: 1,
         PicWidth: SIZE,
         PicOffset: 0,
-        PicID: 0, // assigned once the station has yielded control
+        PicID: this.picId++,
         PicSpeed: 1000,
         PicData: jpegBase64,
-      },
-      25000,
-      true,
-    );
+      }, 25000);
+    });
   }
 
   /** The device fetches an (animated) GIF from the URL itself and plays it in a loop. */
-  playGif(lcd: number, url: string): Promise<any> {
+  playGif(lcd: number, url: string, waitForPlayback: () => Promise<void>): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
-    return this.command({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000, true);
+    return this.enqueue(true, async () => {
+      const startedAt = Date.now();
+      await this.post({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000);
+      // PlayGif acknowledges the URL before the device has finished loading the GIF.
+      await waitForPlayback();
+      return { startedAt };
+    });
   }
 
   setBrightness(value: number): Promise<any> {
