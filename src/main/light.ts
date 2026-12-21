@@ -1,4 +1,4 @@
-// Times Gate ambient light: fixed setting from the app, or a color based on the Claude status.
+// Times Gate ambient light: fixed setting from the app, or a color based on the agent status.
 // Only sent when the desired setting changes.
 import type { Divoom } from './divoom';
 import type { ClaudeStatus } from './claudeStatus';
@@ -14,8 +14,9 @@ export interface LightConfig {
   effect: number;
   /** Color cycles through the spectrum on its own (ColorCycle). */
   colorCycle: boolean;
-  /** Color follows the Claude status; without activity the fixed color applies. */
-  followClaude: boolean;
+  /** Color follows the agent status; without activity the fixed color applies. */
+  followClaude: boolean; // Legacy enable flag also read by the station firmware.
+  agent?: 'Claude' | 'Codex';
   colors: Record<LightMood, string>;
   /** Seconds without an event after which the fixed color applies again. */
   idleAfter: number;
@@ -63,7 +64,7 @@ export class LightController {
   private sending = false;
   private lastSend = 0;
   private timer?: NodeJS.Timeout;
-  private claude: ClaudeStatus | null = null;
+  private agents: Partial<Record<'Claude' | 'Codex', ClaudeStatus>> = {};
   public status = '';
   private describe: (() => string) | null = null;
 
@@ -77,8 +78,8 @@ export class LightController {
     setInterval(() => this.update(), 5000);
   }
 
-  setClaude(c: ClaudeStatus): void {
-    this.claude = c;
+  setAgent(agent: 'Claude' | 'Codex', c: ClaudeStatus): void {
+    this.agents[agent] = c;
     this.update();
   }
 
@@ -94,7 +95,8 @@ export class LightController {
   /** The setting the device should have right now. */
   private wanted(cfg: LightConfig): { body: any; mood: LightMood | null } | null {
     if (!this.device) return null;
-    const mood = cfg.followClaude && this.claude ? claudeMood(this.claude, Number(cfg.idleAfter) || 120) : null;
+    const status = this.agents[cfg.agent ?? 'Claude'];
+    const mood = cfg.followClaude && status ? claudeMood(status, Number(cfg.idleAfter) || 120) : null;
     const index = Number(this.device.SelectLightIndex) || 0;
     const list = (this.device.LightList ?? [{ SelectEffect: 0 }]).map((l: any, i: number) =>
       i === index ? { ...l, SelectEffect: Math.round(Number(cfg.effect) || 0) } : l);
@@ -103,7 +105,7 @@ export class LightController {
       KeyOnOff: this.device.KeyOnOff ?? 1,
       Brightness: Math.max(0, Math.min(100, Math.round(Number(cfg.brightness)))),
       SelectLightIndex: index,
-      // No color cycling while showing a Claude color, otherwise the status color wouldn't be visible
+      // No color cycling while showing a status color, otherwise the status color wouldn't be visible
       ColorCycle: cfg.colorCycle && !mood ? 1 : 0,
       Color: mood ? cfg.colors[mood] : cfg.color,
       LightList: list,
@@ -123,7 +125,7 @@ export class LightController {
       }
       const w = this.wanted(cfg);
       if (!w) return;
-      const key = JSON.stringify(w.body);
+      const key = JSON.stringify([w.body, w.mood, cfg.agent]);
       if (key === this.sentKey) return;
       const wait = this.lastSend + GAP_MS - Date.now();
       if (wait > 0) {
@@ -138,7 +140,7 @@ export class LightController {
       this.device = { ...this.device, ...w.body };
       const { mood, body } = w;
       this.report(() => {
-        const what = mood ? this.t('lightClaude', this.t(mood)) : this.t(cfg.on ? 'lightFixed' : 'lightOff');
+        const what = mood ? this.t('lightAgent', cfg.agent ?? 'Claude', this.t(mood)) : this.t(cfg.on ? 'lightFixed' : 'lightOff');
         return this.t('light', `${what} (${body.Color})`);
       });
     } catch (e: any) {
@@ -150,7 +152,7 @@ export class LightController {
     // The desired setting may have changed while sending
     const now = this.getConfig();
     const again = now && this.wanted(now);
-    if (again && JSON.stringify(again.body) !== this.sentKey) setTimeout(() => this.update(), 100);
+    if (again && JSON.stringify([again.body, again.mood, now.agent]) !== this.sentKey) setTimeout(() => this.update(), 100);
   }
 
   /** Build the status text again, e.g. after the language changed. */

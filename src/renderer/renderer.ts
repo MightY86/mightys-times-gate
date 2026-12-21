@@ -58,6 +58,7 @@ interface WidgetContext {
   /** Font chosen for this screen, e.g. g.font = `bold 20px "${ctx.font}"`. */
   font: string;
   claude: any;
+  codex: any;
   sys: { cpu: number; memUsed: number; memTotal: number };
   fetchText(url: string): Promise<string>;
   fetchJson(url: string): Promise<any>;
@@ -93,7 +94,7 @@ interface NightConfig {
 }
 interface LightConfig {
   on: boolean; brightness: number; color: string; effect: number; colorCycle: boolean;
-  followClaude: boolean; colors: Record<string, string>; idleAfter: number;
+  followClaude: boolean; agent?: 'Claude' | 'Codex'; colors: Record<string, string>; idleAfter: number;
 }
 
 /** What the station shows on a screen while the PC is off. */
@@ -113,7 +114,7 @@ interface Slot {
   timer: number;
   sentHash: number;
   pending: { jpeg: string; hash: number } | null;
-  sending: boolean;
+  sendingHash?: number;
   /** Pan/zoom the crop region (set by the video and image widgets). */
   crop?: (dx: number, dy: number, zoom: number) => void;
   /** Resend both halves of a two-screen video without re-rendering (after the offset changed). */
@@ -129,6 +130,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 let config: Config;
 let claude: any = { state: 'idle', activity: '', step: '', project: '', tool: '', updatedAt: 0, sessions: 0 };
+let codex = { ...claude };
 let sys = { cpu: 0, memUsed: 0, memTotal: 1 };
 /** Built-in widget: plays a GIF file (no draw(); the device plays the animation itself). */
 const GIF_ID = '@gif';
@@ -424,7 +426,7 @@ function makeContext(slot: Slot, g: CanvasRenderingContext2D = slot.g): WidgetCo
     state: slot.state,
     options: { ...(slot.mod?.options ?? {}), ...config.screens[slot.index].options },
     font: config.screens[slot.index].font ?? DEFAULT_FONT,
-    claude,
+    claude, codex,
     sys,
     fetchText: (url) => api.fetchText(url),
     fetchJson: async (url) => JSON.parse(await api.fetchText(url)),
@@ -443,8 +445,12 @@ function hashBytes(bytes: Uint8ClampedArray): number {
 
 function queueFrame(slot: Slot): void {
   const hash = hashBytes(slot.g.getImageData(0, 0, SIZE, SIZE).data);
-  if (hash === slot.sentHash) {
-    slot.pending = null; // back to the sent state – discard the pending intermediate image
+  if (hash === (slot.sendingHash ?? slot.sentHash)) {
+    slot.pending = null; // compare with what will be on screen after the current upload
+    return;
+  }
+  if (slot.pending?.hash === hash) {
+    pump(slot);
     return;
   }
   // The Times Gate expects JPEG (Base64), not raw RGB data like the Pixoo-64.
@@ -455,7 +461,7 @@ function queueFrame(slot: Slot): void {
 
 /** Always sends only the newest image; images that pile up during an upload are skipped. */
 async function pump(slot: Slot): Promise<void> {
-  if (slot.sending || !slot.pending) return;
+  if (slot.sendingHash !== undefined || !slot.pending) return;
   if (!config.live || !config.deviceIp) {
     setStatus(slot, config.deviceIp ? ui('previewLiveOff') : ui('previewNoDevice'));
     return;
@@ -470,14 +476,21 @@ async function pump(slot: Slot): Promise<void> {
   }
   const frame = slot.pending;
   slot.pending = null;
-  slot.sending = true;
+  const gen = slot.gen;
+  slot.sendingHash = frame.hash;
   slot.lastSendAt = Date.now();
-  const res = await api.sendFrame(slot.index, frame.jpeg);
-  slot.sending = false;
+  const res = await api.sendFrame(slot.index, frame.jpeg).catch((e: Error) => ({ ok: false, error: e.message }));
+  slot.sendingHash = undefined;
+  if (slot.gen !== gen) {
+    slot.sentHash = -1;
+    if (slot.pending) pump(slot);
+    return;
+  }
   if (res.ok) {
     slot.sentHash = frame.hash;
     setStatus(slot, ui('sentAt', new Date().toLocaleTimeString(), res.ms));
   } else {
+    slot.sentHash = -1; // a timeout may still have changed the screen
     setStatus(slot, ui('sendFailed', res.error), true);
   }
   if (slot.pending) pump(slot);
@@ -1062,7 +1075,7 @@ function buildScreens(): void {
       optsEl: el.querySelector('.opts')!,
       statusEl: el.querySelector('.status')!,
       idleSelect: el.querySelector<HTMLSelectElement>('.idle select')!,
-      mod: null, state: {}, gen: 0, timer: 0, sentHash: -1, pending: null, sending: false, lastSendAt: 0, gapTimer: 0,
+      mod: null, state: {}, gen: 0, timer: 0, sentHash: -1, pending: null, lastSendAt: 0, gapTimer: 0,
     };
     slot.select.addEventListener('change', () => {
       const before = config.screens[i];
@@ -1247,14 +1260,16 @@ function setupDialogs(): void {
     b.addEventListener('click', () => b.closest('dialog')!.close()));
 }
 
-function showClaude(): void {
-  $('claudeDot').className = `dot ${claude.state}`;
-  if (!claude.updatedAt) {
-    $('claudeLine').textContent = ui('claudeNone');
-    return;
+function showAgents(): void {
+  for (const [name, status] of [['Claude', claude], ['Codex', codex]] as const) {
+    const dot = $(name.toLowerCase() + 'Dot');
+    const line = $(name.toLowerCase() + 'Line');
+    const visible = status.updatedAt || (name === 'Claude' && !codex.updatedAt);
+    dot.style.display = line.style.display = visible ? '' : 'none';
+    dot.className = 'dot ' + status.state;
+    const parts = [status.project, status.step, status.activity].filter(Boolean);
+    line.title = line.textContent = status.updatedAt ? name + ': ' + (parts.join(' · ') || status.state) : ui('agentNone');
   }
-  const parts = [claude.project, claude.step, claude.activity].filter(Boolean);
-  $('claudeLine').textContent = `Claude: ${parts.join(' · ') || claude.state}`;
 }
 
 const MOODS: [string, UiKey][] = [
@@ -1283,7 +1298,7 @@ async function setupLight(): Promise<void> {
   const bright = $<HTMLInputElement>('lightBrightness');
   const effect = $<HTMLSelectElement>('lightEffect');
   const cycle = $<HTMLInputElement>('lightCycle');
-  const follow = $<HTMLInputElement>('lightClaude');
+  const follow = $<HTMLSelectElement>('lightAgent');
   const moods = $('lightMoods');
   for (let i = 0; i < 12; i++) effect.add(new Option(String(i), String(i)));
   on.checked = l.on;
@@ -1291,7 +1306,7 @@ async function setupLight(): Promise<void> {
   bright.value = String(l.brightness);
   effect.value = String(l.effect);
   cycle.checked = l.colorCycle;
-  follow.checked = l.followClaude;
+  follow.value = l.followClaude ? l.agent ?? 'Claude' : '';
   for (const [key, label] of MOODS) {
     const lab = document.createElement('label');
     const input = document.createElement('input');
@@ -1311,7 +1326,12 @@ async function setupLight(): Promise<void> {
   bright.addEventListener('change', () => { l.brightness = Number(bright.value); persist(); });
   effect.addEventListener('change', () => { l.effect = Number(effect.value); persist(); });
   cycle.addEventListener('change', () => { l.colorCycle = cycle.checked; persist(); });
-  follow.addEventListener('change', () => { l.followClaude = follow.checked; showMoods(); persist(); });
+  follow.addEventListener('change', () => {
+    l.followClaude = !!follow.value;
+    l.agent = follow.value === 'Codex' ? 'Codex' : 'Claude';
+    showMoods();
+    persist();
+  });
 }
 
 async function init(): Promise<void> {
@@ -1320,11 +1340,12 @@ async function init(): Promise<void> {
   uiLang = lang();
   applyStaticTexts();
   claude = state.claude;
+  codex = state.codex;
   fonts = state.fonts;
   await loadModules(state.widgets);
   buildScreens();
   for (const slot of slots) { fillSelect(slot); startSlot(slot); }
-  showClaude();
+  showAgents();
 
   const ip = $<HTMLInputElement>('ip');
   const brightness = $<HTMLInputElement>('brightness');
@@ -1337,7 +1358,7 @@ async function init(): Promise<void> {
     persist();
     applyStaticTexts();
     (window as any).redrawNight?.();
-    showClaude();
+    showAgents();
     for (const slot of slots) { fillSelect(slot); startSlot(slot); }
   });
   const info = $('deviceInfo');
@@ -1398,7 +1419,8 @@ async function init(): Promise<void> {
   });
 
   api.on('fonts', (list: string[]) => { fonts = list; for (const slot of slots) buildOptions(slot); });
-  api.on('claude', (s: any) => { claude = s; showClaude(); });
+  api.on('claude', (s: any) => { claude = s; showAgents(); });
+  api.on('codex', (s: any) => { codex = s; showAgents(); });
   // A widget file was saved: only restart the screens showing a changed widget. Restarting all of them would
   // send every animation to the device again at once, which can make it hang.
   api.on('widgets', async (list: { id: string; source: string }[]) => {

@@ -44,7 +44,15 @@ export class Divoom {
   command(body: object, timeoutMs = 8000, draw = false): Promise<any> {
     const run = this.queue
       .then(() => Divoom.beforeCommand())
-      .then(() => (draw && Divoom.drawPaused() ? { skipped: true } : this.post(body, timeoutMs)));
+      .then(() => {
+        if (draw && Divoom.drawPaused()) return { skipped: true };
+        // The station may report a higher ID during beforeCommand, after enqueueing.
+        if ('PicID' in body) {
+          this.picId = Math.max(this.picId, Math.floor(Date.now() / 1000));
+          body.PicID = this.picId++;
+        }
+        return this.post(body, timeoutMs);
+      });
     // Breather after every command: uploads in quick succession have crashed the device.
     this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
     return run;
@@ -60,7 +68,7 @@ export class Divoom {
         PicNum: 1,
         PicWidth: SIZE,
         PicOffset: 0,
-        PicID: this.picId++,
+        PicID: 0, // assigned once the station has yielded control
         PicSpeed: 1000,
         PicData: jpegBase64,
       },

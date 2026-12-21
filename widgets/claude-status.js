@@ -19,7 +19,7 @@ function glow(g, color, blur) {
 }
 
 function cyberpunk(g, ctx) {
-  const c = ctx.claude;
+  const c = ctx.options.agent === 'Codex' ? ctx.codex : ctx.claude;
   const f = ctx.font;
   const color = NEON[c.state] ?? DIM;
   g.textBaseline = 'top';
@@ -98,16 +98,16 @@ function cyberpunk(g, ctx) {
 }
 
 export default {
-  name: 'Claude Status',
+  name: 'Claude / Codex Status',
   interval: 250,   // notice status changes quickly …
   sendGap: 1000,   // … but send at most one image per second
-  options: { theme: 'Cyberpunk', textSize: 13 },
-  labels: { theme: 'Theme', textSize: { en: 'Text size', de: 'Schriftgröße' } },
-  choices: { theme: ['Simple', 'Cyberpunk'] },
+  options: { agent: 'Claude', theme: 'Cyberpunk', textSize: 13 },
+  labels: { agent: { en: 'Source', de: 'Quelle' }, theme: 'Theme', textSize: { en: 'Text size', de: 'Schriftgröße' } },
+  choices: { agent: ['Claude', 'Codex'], theme: ['Simple', 'Cyberpunk'] },
 
   draw(g, ctx) {
     if (ctx.options.theme === 'Cyberpunk') return cyberpunk(g, ctx);
-    const c = ctx.claude;
+    const c = ctx.options.agent === 'Codex' ? ctx.codex : ctx.claude;
     const color = COLORS[c.state] ?? COLORS.idle;
 
     // Header: state

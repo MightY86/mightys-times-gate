@@ -20,12 +20,14 @@ contextBridge.exposeInMainWorld('tg', {
   lightInit: () => ipcRenderer.invoke('lightInit'),
   stationStatus: () => ipcRenderer.invoke('stationStatus'),
   stationFirmware: () => ipcRenderer.invoke('stationFirmware'),
+  stationPair: (id: string, key: string) => ipcRenderer.invoke('stationPair', id, key),
+  stationUpdate: () => ipcRenderer.invoke('stationUpdate'),
   nightStatus: () => ipcRenderer.invoke('nightStatus'),
   serialChoose: (portId: string) => ipcRenderer.invoke('serialChoose', portId),
   pcNetworks: () => ipcRenderer.invoke('pcNetworks'),
   pcPassword: (ssid: string) => ipcRenderer.invoke('pcPassword', ssid),
   stationTemplate: (lcd: number, bytes: Uint8Array | null) => ipcRenderer.invoke('stationTemplate', lcd, bytes),
-  on: (channel: 'widgets' | 'claude' | 'fonts' | 'light' | 'station' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll', cb: (payload: unknown) => void) => {
+  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },
 });

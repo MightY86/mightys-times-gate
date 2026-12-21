@@ -65,6 +65,8 @@ export class NightController {
   /** Night mode is on right now (as applied to the device). */
   active = false;
   private applied: boolean | null = null;
+  private appliedDevice?: Divoom;
+  private verifyAfter = 0;
   private busy = false;
 
   constructor(
@@ -90,9 +92,17 @@ export class NightController {
     if (!d.ip) return;
     // Settings changed during the night (e.g. dimmed instead of off): apply again
     const key = want ? JSON.stringify(cfg.night) : '';
-    if (want === this.applied && key === this.key) return;
+    const unchanged = want === this.applied && key === this.key && d === this.appliedDevice;
+    if (unchanged && (!this.dark || Date.now() < this.verifyAfter)) return;
     this.busy = true;
     try {
+      // Check after the initial light update, then once a minute while dark.
+      // A reboot or a handover from the station can wake the screens.
+      if (unchanged && (await d.ping()).OnOff === 0) {
+        this.verifyAfter = Date.now() + 60000;
+        return;
+      }
+      this.applied = null; // A timed-out command may still have reached the device.
       if (want) {
         if (cfg.night!.screens === 'off') await d.setScreen(false);
         else {
@@ -111,6 +121,8 @@ export class NightController {
       const ended = this.active && !want;
       this.active = want;
       this.applied = want;
+      this.appliedDevice = d;
+      this.verifyAfter = Date.now() + 15000;
       this.key = key;
       this.onChange(want, ended);
     } catch (e: any) {

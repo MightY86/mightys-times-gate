@@ -1,14 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { updateStation } from './ota';
 import http from 'node:http';
 import { ChildProcess, execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ClaudeStatusServer } from './claudeStatus';
+import { AgentStatusTracker, listenForHooks } from './claudeStatus';
 import { discover, Divoom, LCD_COUNT } from './divoom';
 import { text, TextKey } from './i18n';
-import { hooksInstalled, setHooks } from './hooks';
+import { hookSettings } from './hooks';
 import { defaultLight, LightConfig, LightController } from './light';
 import { Station, StationConfig } from './station';
 import { pcNetworks, pcPassword } from './wifi';
@@ -76,7 +77,7 @@ interface Config {
   brightness: number;
   live: boolean;
   claudePort: number;
-  /** Language of the widgets and Claude status texts. */
+  /** Language of the widgets and agent status texts. */
   language: 'en' | 'de';
   screens: ScreenConfig[];
   /** Ambient light; missing until the app has read the setting from the device once. */
@@ -428,12 +429,14 @@ const station = new Station(
   () => send('stationTakeover', null),
   (key, arg) => send('station', key ? tr(key as TextKey, arg ?? '') : ''),
   stationSettings,
+  (id) => { divoom.picId = Math.max(divoom.picId, id + 1); },
 );
 Divoom.beforeCommand = () => station.ready();
 // Draw commands still waiting when the night begins must not switch the screens on again
 Divoom.drawPaused = () => night.dark;
 
-const claude = new ClaudeStatusServer((s) => { send('claude', s); light.setClaude(s); }, () => config.language);
+const claude = new AgentStatusTracker((s) => { send('claude', s); light.setAgent('Claude', s); }, () => config.language);
+const codex = new AgentStatusTracker((s) => { send('codex', s); light.setAgent('Codex', s); }, () => config.language);
 
 /** With --hidden (how autostart launches it) the window stays closed and the app sits only in the notification area. */
 const START_HIDDEN = process.argv.includes('--hidden');
@@ -549,19 +552,25 @@ function updateTrayMenu(): void {
         checked: autostartEnabled(),
         click: (item) => setAutostart(item.checked),
       },
-      {
-        label: tr('trayHooks'),
-        type: 'checkbox',
-        checked: hooksInstalled(),
-        click: (item) => {
-          try {
-            setHooks(item.checked);
-          } catch (e: any) {
-            dialog.showErrorBox(APP_NAME, e.message ?? String(e));
-          }
-          updateTrayMenu();
-        },
-      },
+      ...(['claude', 'codex'] as const).map((agent): Electron.MenuItemConstructorOptions => {
+        const hooks = hookSettings(agent, config.claudePort);
+        return {
+          label: tr(agent === 'claude' ? 'trayHooks' : 'trayCodexHooks'),
+          type: 'checkbox',
+          checked: hooks.installed(),
+          click: (item) => {
+            try {
+              hooks.set(item.checked);
+              if (agent === 'codex' && item.checked) {
+                void dialog.showMessageBox({ message: tr('codexReview') });
+              }
+            } catch (e: any) {
+              dialog.showErrorBox(APP_NAME, e.message ?? String(e));
+            }
+            updateTrayMenu();
+          },
+        };
+      }),
       { label: tr('trayQuit'), click: () => { quitting = true; app.quit(); } },
     ]),
   );
@@ -584,10 +593,30 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, fonts }));
+    ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, codex: codex.status, fonts }));
     ipcMain.handle('stationStatus', () => station.relabel());
     ipcMain.handle('nightStatus', () => ({ active: night.active, until: night.until }));
     ipcMain.handle('stationFirmware', () => stationFirmware());
+    const keyFile = (id: string) => path.join(app.getPath('userData'), 'station-' + id + '.key');
+    ipcMain.handle('stationPair', (_event, id: string, key: string) => {
+      if (!/^[a-f0-9]{12}$/.test(id) || !/^[a-f0-9]{64}$/.test(key) || !safeStorage.isEncryptionAvailable()) return false;
+      fs.writeFileSync(keyFile(id), safeStorage.encryptString(key));
+      return true;
+    });
+    ipcMain.handle('stationUpdate', () => station.withFirmwareUpload(async base => {
+      const fw = stationFirmware();
+      if (!fw) return 'failed';
+      return updateStation(base, fw, id => {
+        try { return safeStorage.decryptString(fs.readFileSync(keyFile(id))); }
+        catch { return undefined; }
+      }, async (board, from, to) => {
+        const answer = await dialog.showMessageBox({
+          type: 'question', title: APP_NAME, message: tr('otaConfirm', board === 'tdisplay' ? 'LilyGO T-Display' : 'ESP32', from, to),
+          detail: base, buttons: [tr('otaCancel'), tr('otaStart')], cancelId: 0, defaultId: 0,
+        });
+        return answer.response === 1;
+      });
+    }));
     ipcMain.handle('pcNetworks', () => pcNetworks());
     // The password goes straight to the installer, which hands it to the station over USB; it is not stored
     ipcMain.handle('pcPassword', (_e, ssid: string) => pcPassword(String(ssid)));
@@ -756,7 +785,7 @@ if (!app.requestSingleInstanceLock()) {
 
     loadFonts();
     startMediaServer();
-    claude.listen(config.claudePort);
+    listenForHooks(config.claudePort, claude, codex);
     station.start();
     night.update();
     // Rewrite the shortcut on every start so it stays correct even after the project folder has moved

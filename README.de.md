@@ -5,7 +5,7 @@
 Desktop-App (Electron + TypeScript) für die **Divoom Times Gate 2**: Jeder der fünf 128×128-Screens bekommt ein Widget –
 Uhr, Systemauslastung, Temperaturen, Git-Status, Feedreader, Website-Status, GIFs, Videos oder ein eigenes, in wenigen Zeilen
 geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anzeige dessen, was
-[Claude Code](https://claude.com/claude-code) gerade tut.
+[Claude Code](https://claude.com/claude-code) und [Codex](#codex-anbindung) gerade tun.
 
 ![MightY's Times Gate: Vorschau der fünf Screens mit Claude-Status, Claude-NPC, Feedreader, Uhr und Git-Repo](docs/screenshot.png)
 
@@ -20,6 +20,7 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 - [Mitgelieferte Widgets](#mitgelieferte-widgets)
 - [Eigene Widgets schreiben](#eigene-widgets-schreiben)
 - [Claude-Code-Anbindung](#claude-code-anbindung)
+- [Codex-Anbindung](#codex-anbindung)
 - [Umgebungslicht](#umgebungslicht)
 - [Nachtmodus](#nachtmodus)
 - [ESP32-Station (optional)](#esp32-station-optional)
@@ -36,7 +37,7 @@ geschriebenes Widget. Dazu kommen die Steuerung des Umgebungslichts und eine Anz
 - Standbilder **und** Animationen: Animationen werden als GIF erzeugt und vom Gerät selbst abgespielt
 - Es wird nur gesendet, wenn sich das Bild tatsächlich ändert
 - GIF- und Video-Dateien (Ausschnitt per Maus wählbar, Videos auch über zwei Screens)
-- Umgebungslicht: Farbe, Helligkeit, Effekt – auf Wunsch passend zum Claude-Status
+- Umgebungslicht: Farbe, Helligkeit, Effekt – auf Wunsch passend zum Claude- oder Codex-Status
 - Nachtmodus mit Zeiträumen pro Wochentag: Screens aus oder gedimmt, Licht aus
 - Läuft im Infobereich weiter, optional mit Windows-Autostart
 - Optionale ESP32-Station, die die Screens weiter beliefert, während der PC aus ist – Uhr, Feed, GitHub-Repo und Website-Status bleiben live
@@ -282,6 +283,7 @@ export default {
 | `temps()` | `{ cpu, cpuSource, gpu, gpuName, gpuLoad, gpuFan, gpuPower }` in °C bzw. % / W |
 | `git(folder, fetchMinutes)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
 | `claude` | `{ state, activity, step, project, tool }` – was Claude Code gerade tut |
+| `codex` | Gleiche Felder wie `claude`, für lokale Codex-Sitzungen |
 | `fetchText(url)`, `fetchJson(url)` | Web-Abrufe ohne CORS-Einschränkung, Zeichensatz wird erkannt |
 | `httpStatus(url)` | `{ ok, status, ms, error }` – Erreichbarkeit einer Web-Adresse (Status 0 = keine Antwort) |
 | `wrap(text, width)` | Text in Zeilen umbrechen |
@@ -340,6 +342,21 @@ Das trägt die Hooks in `~/.claude/settings.json` ein (eine Sicherung wird daneb
 `npm run uninstall-hooks` entfernt sie wieder. Sie gelten für neu gestartete Claude-Sitzungen. Genutzt wird der Status
 von den Claude-Widgets und vom Umgebungslicht.
 
+## Codex-Anbindung
+
+1. Schalte **Codex-Hooks** im Tray-Menü ein. Aus dem Quellcode geht das mit `npm run install-hooks -- --codex`.
+2. Öffne in der Codex-CLI **/hooks**, prüfe die Times-Gate-Einträge und bestätige sie. Starte eine neue lokale Sitzung.
+3. Wähle im Status-Widget oder einer der beiden NPC-Varianten unter **Quelle** den Eintrag **Codex**.
+   Jeder Screen hat seine eigene Quelle. Bestehende Screens bleiben bei Claude.
+4. Wähle für das Licht unter **Status folgen** unabhängig davon **Codex**, **Claude** oder **Aus**.
+
+Die App ergänzt `~/.codex/hooks.json` (bei gesetztem `CODEX_HOME` dort) und sichert eine vorhandene Datei als
+`hooks.json.timesgate-backup`. Deaktiviere den Menüeintrag oder nutze `npm run uninstall-hooks -- --codex`, um die Einträge zu entfernen.
+
+Die [lokalen Codex-Hooks](https://learn.chatgpt.com/docs/hooks) senden vollständige Ereignisse einschließlich möglicher
+Prompt- und Werkzeugdaten über `curl.exe` an `127.0.0.1:47800/codex`. Es ist kein API-Key nötig.
+Welche Schritte sichtbar sind, hängt von den gemeldeten Ereignissen ab. Cloud-Sitzungen liefern keine lokalen Kommando-Hooks.
+
 ## Umgebungslicht
 
 <img width="420" src="docs/light.png" alt="Das Fenster Licht: Farbe, Helligkeit, Effekt und die Farben je Claude-Zustand">
@@ -347,12 +364,12 @@ von den Claude-Widgets und vom Umgebungslicht.
 **Licht …** steuert die seitliche RGB-Beleuchtung der Times Gate: an/aus, Farbe, Helligkeit, Effekt (0–11)
 und automatischen Farbwechsel. Beim ersten Start übernimmt die App die Einstellung vom Gerät.
 
-Mit **folgt Claude** zeigt das Licht den Claude-Status in einer eigenen Farbe je Zustand
+Mit **Status folgen** zeigt das Licht den gewählten Agentenstatus in einer eigenen Farbe je Zustand
 (denkt, liest, codet, wartet, fertig). Ohne Aktivität kehrt es nach zwei Minuten zur festen Farbe zurück.
 
 Ist der PC aus, setzt die [ESP32-Station](#esp32-station-optional) das Licht: die feste Farbe, oder die Farbe eines
 Zustands, den ein Agent ihr mit `GET http://timesgate.local/mood?m=coding` meldet (`thinking`, `reading`, `coding`,
-`waiting`, `done`, leer = keiner), solange **folgt Claude** an ist.
+`waiting`, `done`, leer = keiner), solange **Status folgen** aktiv ist.
 
 ## Nachtmodus
 
@@ -391,6 +408,17 @@ unterstützt. Mit 4 MB ist Platz für etwa 2 MB Inhalte, mit 16 MB für etwa 10 
 3. **WLAN …** ändert später das Netz einer Station. **Display** stellt die Helligkeit des eigenen Displays der Station
    ein (LilyGO T-Display; ein langer Druck auf ihren linken Knopf ändert sie ebenfalls). Ohne die App: Beim ersten Start öffnet die Station außerdem das
    WLAN **TimesGate-Setup**, in dem man per Handy das Netz wählen kann.
+
+**Firmware per WLAN aktualisieren**
+
+Beim 16-MB-Layout installierst du Firmware 0.4.3 oder neuer einmal per USB über **Station → Installieren …**.
+Die App koppelt dabei den PC mit der Station. Auf einem neuen PC kannst du die Kopplung über **WLAN …**
+mit angeschlossenem USB-Kabel nachholen. Windows schützt den gespeicherten Schlüssel im Benutzerprofil.
+
+Öffne bei künftigen Versionen **Station → WLAN-Update …** und bestätige den Versionswechsel.
+Die App verwendet die mitgelieferte Firmware für dein Board. Lass die Station bis zur Bestätigung des Neustarts am Strom.
+Die Station prüft die Übertragung und aktiviert die neue Firmware im zweiten Speicherbereich.
+WLAN-Einstellungen und Widgets bleiben beim WLAN-Update erhalten. Die 4- und 8-MB-Layouts benötigen weiterhin USB.
 
 Nimmt man den Haken bei **ESP32-Station verwenden** heraus, lässt die Station alle Screens in Ruhe; sie übernimmt also nie,
 während die App läuft.

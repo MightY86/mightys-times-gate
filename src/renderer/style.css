@@ -81,7 +81,7 @@ dialog.settings .row.end { margin-top: 14px; }
 .days span { display: inline-block; width: 28px; text-align: center; padding: 3px 0; border: 1px solid #353741; border-radius: 4px; font-size: 12px; color: #8a8c95; }
 .days input:checked + span { background: #2d5c8a; border-color: #3d7ab5; color: #fff; }
 footer { gap: 16px; }
-footer #claudeLine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+footer #claudeLine, footer #codexLine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 footer #nightInfo, footer #lightInfo, footer #stationInfo { white-space: nowrap; }
 header button { white-space: nowrap; }
 dialog.settings .row { display: flex; gap: 10px; align-items: center; }

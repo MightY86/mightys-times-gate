@@ -62,6 +62,7 @@ export class Station {
     private onStatus: (key: string, arg?: string | number) => void,
     /** Night mode, ambient light, time zone, brightness: the station acts like the app while the PC is off. */
     private settings: () => object,
+    private onStationPicture: (id: number) => void,
   ) {}
 
   /** Sends the settings when the station has a different version (changed in the app, or a new station). */
@@ -96,6 +97,18 @@ export class Station {
     const a = (st.address ?? '').trim().replace(/\/+$/, '');
     if (!a) return '';
     return /^https?:\/\//.test(a) ? a : `http://${a}`;
+  }
+
+  async withFirmwareUpload(run: (base: string) => Promise<string>): Promise<string> {
+    const base = this.base();
+    if (!base || this.uploading || this.busy) return 'busy';
+    this.uploading = true;
+    try {
+      return await run(base);
+    } finally {
+      this.uploading = false;
+      this.first = this.beat();
+    }
   }
 
   private idle(lcd: number): IdleContent {
@@ -177,6 +190,7 @@ export class Station {
       if (deviceIp) q.set('gate', deviceIp);
       const j = await this.get(base, `/hello?${q}`, 4000);
       const tookOver = j.was === 'idle' && this.contacted;
+      if (j.was === 'idle' && Number.isInteger(j.pic) && j.pic >= 0 && j.pic < 0xffffffff) this.onStationPicture(j.pic);
       this.contacted = true;
       this.busy = !!j.busy;
       if (j.cfg !== undefined) await this.syncSettings(base, String(j.cfg));

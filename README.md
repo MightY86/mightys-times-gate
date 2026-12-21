@@ -4,7 +4,7 @@
 
 Desktop app (Electron + TypeScript) for the **Divoom Times Gate 2**: each of the five 128×128 screens gets a widget –
 clock, system load, temperatures, Git status, feed reader, website status, GIFs, videos or your own widget written in a few lines.
-It also controls the ambient light and shows what [Claude Code](https://claude.com/claude-code) is doing right now.
+It also controls the ambient light and shows what [Claude Code](https://claude.com/claude-code) and [Codex](#codex-integration) are doing right now.
 
 ![MightY's Times Gate: preview of the five screens with Claude status, Claude NPC, feed reader, clock and Git repo](docs/screenshot.png)
 
@@ -19,6 +19,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - [Included widgets](#included-widgets)
 - [Writing your own widgets](#writing-your-own-widgets)
 - [Claude Code integration](#claude-code-integration)
+- [Codex integration](#codex-integration)
 - [Ambient light](#ambient-light)
 - [Night mode](#night-mode)
 - [ESP32 station (optional)](#esp32-station-optional)
@@ -35,7 +36,7 @@ It also controls the ambient light and shows what [Claude Code](https://claude.c
 - Still images **and** animations: animations are encoded as GIFs and played by the device itself
 - Only sends when the image actually changes
 - GIF and video files (crop region selectable with the mouse, videos can span two screens)
-- Ambient light: color, brightness, effect – optionally following the Claude status
+- Ambient light: color, brightness, effect – optionally following the Claude or Codex status
 - Night mode with time spans per weekday: screens off or dimmed, light off
 - Keeps running in the notification area, optional Windows autostart
 - Optional ESP32 station that keeps the screens supplied while the PC is off, with clock, feed, GitHub repo and website status kept live
@@ -278,6 +279,7 @@ export default {
 | `temps()` | `{ cpu, cpuSource, gpu, gpuName, gpuLoad, gpuFan, gpuPower }` in °C or % / W |
 | `git(folder, fetchMinutes)` | `{ name, owner, branch, hash, time, author, subject, ahead, behind, dirty }` |
 | `claude` | `{ state, activity, step, project, tool }` – what Claude Code is doing right now |
+| `codex` | Same fields as `claude`, for local Codex sessions |
 | `fetchText(url)`, `fetchJson(url)` | web requests without CORS restrictions, character set is detected |
 | `httpStatus(url)` | `{ ok, status, ms, error }` – reachability of a web address (status 0 = no answer) |
 | `wrap(text, width)` | wrap text into lines |
@@ -334,6 +336,21 @@ This adds the hooks to `~/.claude/settings.json` (a backup is stored next to it)
 `npm run uninstall-hooks` removes them again. They apply to newly started Claude sessions. The status is used by the
 Claude widgets and the ambient light.
 
+## Codex integration
+
+1. Enable **Codex hooks** in the tray menu, or run `npm run install-hooks -- --codex` from source.
+2. Open **/hooks** in the Codex CLI, review and trust the Times Gate entries, then start a new local session.
+3. Select **Codex** under **Source** in the status widget or either NPC widget.
+   Each screen has its own source. Existing screens keep using Claude.
+4. In the light settings, choose **Codex**, **Claude** or **Off** independently under **Follow status**.
+
+The app updates `~/.codex/hooks.json` (under `CODEX_HOME` if set) and backs up an existing file as
+`hooks.json.timesgate-backup`. Uncheck the tray item or run `npm run uninstall-hooks -- --codex` to remove the entries.
+
+[Local Codex hooks](https://learn.chatgpt.com/docs/hooks) send full events, which may contain prompts and tool data,
+via `curl.exe` to `127.0.0.1:47800/codex`. No API key is needed. Visible steps depend on which events Codex emits.
+Cloud sessions do not run local command hooks.
+
 ## Ambient light
 
 <img width="420" src="docs/light.png" alt="The Light window: color, brightness, effect and the colors per Claude state">
@@ -341,12 +358,12 @@ Claude widgets and the ambient light.
 **Light …** controls the Times Gate's side RGB lighting: on/off, color, brightness, effect (0–11) and
 automatic color cycling. On first start the app takes over the device's current setting.
 
-With **follows Claude** the light shows the Claude status with its own color per state
+With **Follow status** the light shows the selected agent’s status with its own color per state
 (thinking, reading, coding, waiting, done). Without activity it returns to the fixed color after two minutes.
 
 While the PC is off, the [ESP32 station](#esp32-station-optional) sets the light: the fixed color, or the color of a
 state an agent reports to it with `GET http://timesgate.local/mood?m=coding` (`thinking`, `reading`, `coding`,
-`waiting`, `done`, empty = none), as long as **follows Claude** is on.
+`waiting`, `done`, empty = none), as long as **Follow status** is on.
 
 ## Night mode
 
@@ -384,6 +401,17 @@ about 2 MB of content, with 16 MB about 10 MB.
 3. **WiFi …** changes the network of a station later. **Display** sets the brightness of the station's own display
    (LilyGO T-Display; a long press on its left button changes it too). Without the app: on its first start the station also opens the
    WiFi **TimesGate-Setup**, where a phone can choose the network.
+
+**Updating firmware over WiFi**
+
+With the 16 MB layout, install firmware 0.4.3 or later once over USB via **Station → Install …**.
+This pairs the PC with the station. To pair another PC, connect the USB cable and use **WiFi …**.
+Windows protects the saved key in the user profile.
+
+For future releases, choose **Station → WiFi update …** and confirm the version change.
+The app uses the bundled firmware for your board. Keep the station powered until the app confirms the restart.
+The station verifies the upload and activates the new firmware in the alternate slot.
+WiFi updates preserve network settings and widgets. The 4 MB and 8 MB layouts still require USB.
 
 Unticking **Use an ESP32 station** tells the station to leave all screens alone, so it never takes over while the app runs.
 

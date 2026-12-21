@@ -5,12 +5,13 @@ const CODE = /^(Edit|Write|NotebookEdit|Bash|PowerShell)$/;
 const RESEARCH = /^(Read|Grep|Glob|WebSearch|WebFetch|Agent|Task|ToolSearch|Skill)$|browser|read|search|find|navigate|get_page|screenshot|list/i;
 
 export default {
-  name: 'Claude NPC',
+  name: 'Claude / Codex NPC',
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
   font: false,     // shows only GIFs: no font selection
-  options: { sleepAfter: 120 },
-  labels: { sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
+  choices: { agent: ['Claude', 'Codex'] },
+  options: { agent: 'Claude', sleepAfter: 120 },
+  labels: { agent: { en: 'Source', de: 'Quelle' }, sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' } },
 
   gifs: {
     thinking: 'claude-npc/thinking.gif', // working, without a tool
@@ -22,7 +23,7 @@ export default {
   },
 
   state(ctx) {
-    const c = ctx.claude;
+    const c = ctx.options.agent === 'Codex' ? ctx.codex : ctx.claude;
     if (!c.updatedAt) return 'sleeping';
     const idle = (ctx.now.getTime() - c.updatedAt) / 1000;
     const sleepAfter = Number(ctx.options.sleepAfter) || 120;

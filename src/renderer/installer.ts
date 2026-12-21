@@ -183,6 +183,24 @@ function setupInstaller(): void {
   };
   $('stationInstall').addEventListener('click', () => open(true));
   $('stationWifi').addEventListener('click', () => open(false));
+  const update = $<HTMLButtonElement>('stationUpdate');
+  update.addEventListener('click', async () => {
+    const status = $('otaStatus');
+    const labels: Record<string, UiKey> = {
+      usb: 'otaUsb', pair: 'otaPair', current: 'otaCurrent', updated: 'otaUpdated',
+      reboot: 'otaReboot', busy: 'otaBusy', failed: 'otaFailed',
+    };
+    update.disabled = true;
+    status.textContent = ui('otaWorking');
+    try {
+      const result = await api.stationUpdate();
+      status.textContent = result === 'cancel' ? '' : ui(labels[result] ?? 'otaFailed');
+    } catch {
+      status.textContent = ui('otaFailed');
+    } finally {
+      update.disabled = false;
+    }
+  });
   const close = async () => {
     if (portRow.hidden === false) api.serialChoose('');
     wifiChosen?.(null);
@@ -280,6 +298,11 @@ function setupInstaller(): void {
     const info = await lines.answer('TGS', fw ? 150000 : 45000, { line: '?', everyMs: 2000 });
     if (!info) return say(ui('instNoAnswer'));
     say(ui('instFound', info.fw, info.board));
+    if (info.ota) {
+      const pair = await lines.answer('TGS-PAIR', 10000, { line: 'PAIR', everyMs: 2000 });
+      const saved = pair && await api.stationPair(pair.id, pair.key).catch(() => false);
+      say(ui(saved ? 'otaPaired' : 'otaPair'));
+    }
     if (info.wifi && fw) return done(info.ssid, info.ip);
 
     for (;;) {

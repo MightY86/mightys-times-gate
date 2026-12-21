@@ -232,17 +232,18 @@ const SCENES = {
 };
 
 export default {
-  name: { en: 'Claude NPC (pixel)', de: 'Claude-NPC (gezeichnet)' },
+  name: { en: 'Claude / Codex NPC (pixel)', de: 'Claude / Codex NPC (gezeichnet)' },
   frames: 16,
   delay: 120,
   interval: 500,   // how often the state is checked
   sendGap: 4000,   // the next loop is sent no sooner than this after the last send
   font: false,     // draws no text: no font selection
-  options: { color: '#e08a4a', sleepAfter: 120, cheerFor: 30 },
-  labels: { color: { en: 'Color', de: 'Farbe' }, sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' }, cheerFor: { en: 'Cheer for (s)', de: 'Jubeln für (s)' } },
+  choices: { agent: ['Claude', 'Codex'] },
+  options: { agent: 'Claude', color: '#e08a4a', sleepAfter: 120, cheerFor: 30 },
+  labels: { agent: { en: 'Source', de: 'Quelle' }, color: { en: 'Color', de: 'Farbe' }, sleepAfter: { en: 'Sleep after (s)', de: 'Schlafen nach (s)' }, cheerFor: { en: 'Cheer for (s)', de: 'Jubeln für (s)' } },
 
   state(ctx) {
-    const c = ctx.claude;
+    const c = ctx.options.agent === 'Codex' ? ctx.codex : ctx.claude;
     if (!c.updatedAt) return 'sleeping';
     const idle = (ctx.now.getTime() - c.updatedAt) / 1000;
     const sleepAfter = Number(ctx.options.sleepAfter) || 120;

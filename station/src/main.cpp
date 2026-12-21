@@ -80,6 +80,7 @@ TFT_eSPI tft;
 #endif
 WebServer server(80);
 Preferences prefs;
+#include "ota.h"
 
 static String gateIp;
 static bool gateOk = false;
@@ -171,7 +172,7 @@ static String jsonText(const String& s) {
 static bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
 
 static void serialInfo() {
-  Serial.println("TGS {\"fw\":" + jsonText(STATION_FW) + ",\"board\":" + jsonText(STATION_BOARD) + ",\"wifi\":" +
+  Serial.println("TGS {\"ota\":" + String(ota::slot() ? "true" : "false") + ",\"fw\":" + jsonText(STATION_FW) + ",\"board\":" + jsonText(STATION_BOARD) + ",\"wifi\":" +
                  (wifiUp() ? "true" : "false") + ",\"ssid\":" + jsonText(wifiUp() ? WiFi.SSID() : String("")) +
                  ",\"ip\":\"" + (wifiUp() ? WiFi.localIP().toString() : String("")) + "\"}");
 }
@@ -226,6 +227,8 @@ static void serialCommand(String line) {
   line.trim();
   if (line == "?") {
     serialInfo();
+  } else if (line == "PAIR") {
+    ota::pair();
   } else if (line == "SCAN") {
     int n = WiFi.scanNetworks();
     JsonDocument d;
@@ -362,6 +365,7 @@ static bool displayOverride = false;     // changed with the button during the n
 static String mood;                      // agent mood from /mood, empty = none
 static uint32_t moodMs = 0;
 static int appliedNight = -1;            // night state the Times Gate was set to (-1 = unknown)
+static bool screensPending = false;      // unconfirmed command, even if the schedule changes again
 static String lightKey;                  // last ambient light setting sent to the Times Gate
 
 static void loadSettings(const String& json, bool apply) {
@@ -524,34 +528,53 @@ static void applyLight(bool on, int bright, const String& color, int effect, boo
   }
 }
 
+// A successful write alone doesn't tell us whether the screens stayed off.
+static int screenPower(const String& ip) {
+  String resp;
+  JsonDocument d;
+  if (!gateQuery(ip, "{\"Command\":\"Channel/GetOnOffScreen\"}", 4000, resp) ||
+      deserializeJson(d, resp) || (d["ReturnCode"] | -1) != 0) return -1;
+  return d["OnOff"] | -1;
+}
+
+static bool applyScreens(bool night) {
+  bool off = night && cfg.nightOff;
+  String err;
+  bool ok = gatePost(gateIp, off ? "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":0}"
+                                : "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":1}", 4000, err);
+  if (ok && !pcMode && !off && (night || appliedNight == 1 || screensPending)) {
+    int level = night ? cfg.nightDim : brightness;
+    ok = gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(level) + "}", 4000, err);
+  }
+  if (ok && off && !pcMode && screenPower(gateIp) != 0) {
+    ok = false;
+    err = "screen off not confirmed";
+  }
+  if (!ok) Serial.printf("Screen state failed: %s, will retry\n", err.c_str());
+  return ok && !pcMode;
+}
+
 /** Idle mode: night mode and ambient light on the Times Gate (the app does this itself while it runs). */
 static void idleGateState() {
   int want = nightNow() ? 1 : 0;
-  String err;
-  if (want != appliedNight) {
-    working = true;
-    if (want) {
-      if (cfg.nightOff) gatePost(gateIp, "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":0}", 4000, err);
-      else gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(cfg.nightDim) + "}", 4000, err);
-      Serial.println("Night mode");
-    } else {
-      gatePost(gateIp, "{\"Command\":\"Channel/OnOffScreen\",\"OnOff\":1}", 4000, err);
-      if (appliedNight == 1) {
-        gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(brightness) + "}", 4000, err);
-        resendAll();
-        Serial.println("Night mode over");
-      }
+  working = true;
+  if (cfg.light) {
+    int m = currentMood();
+    if (want && cfg.nightLight) applyLight(false, cfg.lBright, cfg.lColor, cfg.lEffect, false);
+    else if (m >= 0) applyLight(true, cfg.lBright, cfg.colors[m], cfg.lEffect, false);
+    else applyLight(cfg.lOn, cfg.lBright, cfg.lColor, cfg.lEffect, cfg.lCycle);
+  }
+  // Switch screens last. Leave a failed transition pending for the next 5 s pass.
+  if (!pcMode && (want != appliedNight || screensPending)) {
+    bool ok = applyScreens(want);
+    if (ok) {
+      if (!want && (appliedNight == 1 || screensPending)) resendAll();
+      appliedNight = want;
+      Serial.println(want ? "Night mode" : "Day mode");
     }
-    appliedNight = want;
-    working = false;
+    screensPending = !ok;
     dirty = true;
   }
-  if (!cfg.light) return;
-  working = true;
-  int m = currentMood();
-  if (want && cfg.nightLight) applyLight(false, cfg.lBright, cfg.lColor, cfg.lEffect, false);
-  else if (m >= 0) applyLight(true, cfg.lBright, cfg.colors[m], cfg.lEffect, false);
-  else applyLight(cfg.lOn, cfg.lBright, cfg.lColor, cfg.lEffect, cfg.lCycle);
   working = false;
 }
 
@@ -699,8 +722,10 @@ static void sendSlot(int lcd) {
 }
 
 static bool pingGate(const String& ip) {
-  String err;
-  return gatePost(ip, "{\"Command\":\"Channel/GetOnOffScreen\"}", 4000, err);
+  int power = screenPower(ip);
+  // Reuse the regular idle ping to detect reboots and unexpected wake-ups.
+  if (ip == gateIp && !pcMode && appliedNight == 1 && cfg.nightOff && power != 0) screensPending = true;
+  return power == 0 || power == 1;
 }
 
 static void scanForGate() {
@@ -718,6 +743,8 @@ static void scanForGate() {
     c.stop();
     if (open && pingGate(ip.toString())) {
       gateIp = ip.toString();
+      appliedNight = -1;
+      lightKey = "";
       gateOk = true;
       prefs.putString("ip", gateIp);
       scanMsg = "";
@@ -798,6 +825,8 @@ static bool setGate(String ip) {
   if (ip.length() && !parsed.fromString(ip)) return false;
   if (ip == gateIp) return true;
   gateIp = ip;
+  appliedNight = -1;
+  lightKey = "";
   gateOk = false;
   prefs.putString("ip", gateIp);
   pendPing = true;
@@ -825,7 +854,7 @@ static void handleHello() {
     dirty = true;
   }
   sendJson(200, String("{\"mode\":\"pc\",\"was\":\"") + (was ? "pc" : "idle") + "\",\"busy\":" + (working ? "true" : "false") +
-                    ",\"cfg\":\"" + cfg.v + "\"}");
+                    ",\"pic\":" + String(picId) + ",\"cfg\":\"" + cfg.v + "\"}");
 }
 
 static void enterIdle(const char* why) {
@@ -1150,6 +1179,7 @@ void setup() {
 
   server.on("/", []() { server.send_P(200, "text/html; charset=utf-8", PAGE); });
   server.on("/status", handleStatus);
+  ota::setup();
   server.on("/hello", handleHello);
   server.on("/bye", handleBye);
   server.on("/gate", handleGate);

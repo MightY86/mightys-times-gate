@@ -1,4 +1,4 @@
-// Receives Claude Code hook events over HTTP (POST /claude) and
+// Receives Claude Code and Codex hook events over HTTP (POST /claude or /codex) and
 // derives from them what the agent is currently doing.
 
 import http from 'node:http';
@@ -49,11 +49,11 @@ function describeTool(tool: string, input: any, lang: Lang): string {
     case 'PowerShell':
       return short(input.description || input.command);
     case 'Read':
-      return `${t.read} ${base(input.file_path)}`;
+      return `${t.read} ${base(input.file_path)}`.trim();
     case 'Edit':
     case 'Write':
     case 'NotebookEdit':
-      return `${t.edit} ${base(input.file_path || input.notebook_path)}`;
+      return `${t.edit} ${base(input.file_path || input.notebook_path)}`.trim();
     case 'Grep':
       return t.grep(short(input.pattern, 40));
     case 'Glob':
@@ -76,12 +76,11 @@ function describeTool(tool: string, input: any, lang: Lang): string {
   return hint ? short(hint) : pretty;
 }
 
-export class ClaudeStatusServer {
+export class AgentStatusTracker {
   private sessions = new Map<string, Session>();
   private latest: ClaudeStatus = {
     state: 'idle', activity: '', step: '', project: '', tool: '', updatedAt: 0, sessions: 0,
   };
-  private server?: http.Server;
 
   constructor(
     private onChange: (s: ClaudeStatus) => void,
@@ -96,28 +95,7 @@ export class ClaudeStatusServer {
     return this.latest;
   }
 
-  listen(port: number): void {
-    this.server = http.createServer((req, res) => {
-      if (req.method !== 'POST' || req.url !== '/claude') {
-        res.writeHead(404).end();
-        return;
-      }
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => {
-        res.writeHead(204).end();
-        try {
-          this.handle(JSON.parse(body));
-        } catch {
-          /* ignore malformed event */
-        }
-      });
-    });
-    this.server.on('error', (e) => console.error('[claude] server error:', e.message));
-    this.server.listen(port, '127.0.0.1', () => console.log(`[claude] hook receiver on 127.0.0.1:${port}`));
-  }
-
-  private handle(ev: any): void {
+  handle(ev: any): void {
     const id: string = ev.session_id || 'default';
     const event: string = ev.hook_event_name || '';
     if (event === 'SessionEnd') {
@@ -154,6 +132,7 @@ export class ClaudeStatusServer {
         st.state = 'working';
         st.tool = tool;
         if (tool.endsWith('update_plan')) {
+          st.activity = this.text.thinking;
           this.trackPlan(s, ev.tool_input);
         } else {
           st.activity = describeTool(tool, ev.tool_input, this.getLang() === 'de' ? 'de' : 'en');
@@ -161,8 +140,13 @@ export class ClaudeStatusServer {
         break;
       }
       case 'PostToolUse':
+        if (st.state === 'waiting') {
+          st.activity = this.text.thinking;
+          st.tool = '';
+        }
         st.state = 'working';
         break;
+      case 'PermissionRequest':
       case 'Notification':
         st.state = 'waiting';
         st.activity = short(ev.message || this.text.waiting, 80);
@@ -172,8 +156,11 @@ export class ClaudeStatusServer {
         st.activity = this.text.done;
         st.tool = '';
         break;
+      case 'Interrupt':
       case 'SessionStart':
         st.state = 'idle';
+        st.step = '';
+        st.tool = '';
         st.activity = '';
         break;
       default:
@@ -185,7 +172,10 @@ export class ClaudeStatusServer {
   /** Track the desktop app's task list so the current step can be shown. */
   private trackPlan(s: Session, input: any): void {
     if (!input) return;
-    if (Array.isArray(input.items)) {
+    if (Array.isArray(input.plan)) {
+      s.plan = input.plan.map((i: any) => short(i.step));
+      s.planIndex = input.plan.findIndex((i: any) => i.status === 'in_progress');
+    } else if (Array.isArray(input.items)) {
       s.plan = input.items.map((i: any) => String(i.content ?? ''));
       s.planIndex = input.items.findIndex((i: any) => i.status === 'in_progress');
     } else if (input.advance) {
@@ -200,4 +190,55 @@ export class ClaudeStatusServer {
     this.latest = { ...st, sessions: this.sessions.size };
     this.onChange(this.latest);
   }
+}
+
+// Reuse the tool categories understood by existing NPCs and ambient light.
+// Never display raw shell commands, patches or tool results on the device.
+function normalizeCodexEvent(ev: any) {
+  const input = ev.tool_input ?? {};
+  switch (ev.tool_name) {
+    case 'apply_patch': {
+      const patch = typeof input === 'string' ? input : input.patch ?? input.input;
+      const file = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/m.exec(patch)?.[1];
+      return { ...ev, tool_name: 'Edit', tool_input: { file_path: file } };
+    }
+    case 'exec_command':
+    case 'Bash':
+    case 'PowerShell': {
+      const read = /^\s*(?:rg|ls|cat|git (?:status|diff|log)|Get-Content|Get-ChildItem|Select-String)\b/i.test(input.command ?? input.cmd);
+      return { ...ev, tool_name: read ? 'Read' : 'Bash', tool_input: { description: 'Shell' } };
+    }
+    case 'spawn_agent':
+      return { ...ev, tool_name: 'Agent', tool_input: { description: input.agent_type || 'Codex' } };
+    default:
+      return ev;
+  }
+}
+
+export function listenForHooks(port: number, claude: AgentStatusTracker, codex: AgentStatusTracker): http.Server {
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST' || (req.url !== '/claude' && req.url !== '/codex')) {
+      res.writeHead(404).end();
+      return;
+    }
+    req.setEncoding('utf8');
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      res.writeHead(204).end();
+      try {
+        const event = JSON.parse(body);
+        if (req.url === '/codex') {
+          codex.handle(normalizeCodexEvent(event));
+        } else {
+          claude.handle(event);
+        }
+      } catch {
+        /* ignore malformed event */
+      }
+    });
+  });
+  server.on('error', (e) => console.error('[hooks] server error:', e.message));
+  server.listen(port, '127.0.0.1', () => console.log(`[hooks] hook receiver on 127.0.0.1:${port}`));
+  return server;
 }
