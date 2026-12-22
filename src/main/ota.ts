@@ -4,6 +4,19 @@ import { setTimeout as sleep } from 'node:timers/promises';
 type Firmware = { manifest: { version: string }; files: Record<string, Uint8Array> };
 type Result = 'usb' | 'pair' | 'current' | 'cancel' | 'updated' | 'reboot' | 'failed';
 
+export function newerFirmware(installed: string, bundled: string): boolean {
+  const valid = /^\d+\.\d+\.\d+$/;
+  return valid.test(installed) && valid.test(bundled) && bundled.localeCompare(installed, 'en', { numeric: true }) > 0;
+}
+
+export function firmwareUpdate(board: string, installed: string, bundled: string, storage?: number) {
+  if (!['tdisplay', 'esp32'].includes(board) || !newerFirmware(installed, bundled)) return null;
+  // /status reports LittleFS capacity. Only the 16 MB layout has a second
+  // firmware slot (9.9 MB for files vs. at most 0x4F0000 on smaller boards).
+  const singleSlot = storage !== undefined && storage > 0 && storage <= 0x4F0000;
+  return { installed, bundled, usb: singleSlot || newerFirmware(installed, '0.4.3') };
+}
+
 /** Only authorize the bundled binary for the paired station's own board. */
 export async function updateStation(base: string, fw: Firmware, keyFor: (id: string) => string | undefined,
   confirm: (board: string, from: string, to: string) => Promise<boolean>): Promise<Result> {
@@ -25,7 +38,7 @@ export async function updateStation(base: string, fw: Firmware, keyFor: (id: str
   };
   const first = await probe();
   if (typeof first === 'string') return first;
-  if (version.localeCompare(first.version, 'en', { numeric: true }) <= 0) return 'current';
+  if (!newerFirmware(first.version, version)) return 'current';
   const bytes = fw.files[first.board + '-firmware.bin'];
   if (!bytes?.length || bytes.length > first.size || bytes[0] !== 0xe9) return 'failed';
   if (!await confirm(first.board, first.version, version)) return 'cancel';

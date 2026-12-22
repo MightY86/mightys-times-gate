@@ -411,6 +411,12 @@ unterstützt. Mit 4 MB ist Platz für etwa 2 MB Inhalte, mit 16 MB für etwa 10 
 
 **Firmware per WLAN aktualisieren**
 
+Beim App-Update bleiben Aktivierung, Adresse, Display-Helligkeit und die Einstellungen pro Screen erhalten.
+Die installierte App sichert diese Angaben zusätzlich in `%APPDATA%\MightY's Times Gate\station-settings.json`.
+Wenn die verbundene Station eine ältere Firmware als die mitgelieferte verwendet, zeigt die App beim Start
+beide Versionen an. **Später** blendet den Hinweis bis zum nächsten App-Start aus.
+Bei gleicher oder neuerer Stationsfirmware erscheint kein Hinweis.
+
 Beim 16-MB-Layout installierst du Firmware 0.4.3 oder neuer einmal per USB über **Station → Installieren …**.
 Die App koppelt dabei den PC mit der Station. Auf einem neuen PC kannst du die Kopplung über **WLAN …**
 mit angeschlossenem USB-Kabel nachholen. Windows schützt den gespeicherten Schlüssel im Benutzerprofil.

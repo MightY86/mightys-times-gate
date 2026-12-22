@@ -57,6 +57,7 @@ export class Station {
   private assigned?: string[];
   private uploading = false;
   private lastBase = '';
+  private firmware?: { board: string; version: string; storage?: number };
   private state: { key: 'stationPc' | 'stationUnreachable' | 'stationUploading' | ''; arg?: string | number } = { key: '' };
 
   constructor(
@@ -66,6 +67,7 @@ export class Station {
     /** Night mode, ambient light, time zone, brightness: the station acts like the app while the PC is off. */
     private settings: () => object,
     private onStationPicture: (id: number) => void,
+    private onFirmware: (board: string, version: string, storage?: number) => void = () => {},
   ) {}
 
   /** Sends the settings when the station has a different version (changed in the app, or a new station). */
@@ -107,7 +109,9 @@ export class Station {
     if (!base || this.uploading || this.busy) return 'busy';
     this.uploading = true;
     try {
-      return await run(base);
+      const result = await run(base);
+      if (result === 'updated' || result === 'current' || result === 'reboot') this.refreshFirmware();
+      return result;
     } finally {
       this.uploading = false;
       this.first = this.beat();
@@ -129,6 +133,12 @@ export class Station {
   /** Repeat the last status (e.g. after the language changed). */
   relabel(): void {
     this.onStatus(this.state.key, this.state.arg);
+    if (this.firmware) this.onFirmware(this.firmware.board, this.firmware.version, this.firmware.storage);
+  }
+
+  refreshFirmware(): void {
+    this.firmware = undefined;
+    this.onFirmware('', '');
   }
 
   start(): void {
@@ -143,6 +153,7 @@ export class Station {
   async update(): Promise<void> {
     const base = this.base();
     if (base !== this.lastBase) {
+      this.refreshFirmware();
       const old = this.lastBase;
       this.lastBase = base;
       await this.heartbeat;
@@ -216,9 +227,12 @@ export class Station {
         this.ready().then(() => this.onTakeover());
       }
       if (j.cfg !== undefined) await this.syncSettings(base, String(j.cfg));
-      if (!this.assigned) {
-        const s = await this.get(base, '/status', 6000);
+      if (!this.assigned || !this.firmware || tookOver) {
+        const s = await this.get(base, '/status', 8000);
+        if (base !== this.base()) return;
         this.assigned = (s.slots ?? []).map((x: any) => String(x.f ?? ''));
+        this.firmware = { board: s.board ?? '', version: s.fw ?? '', storage: s.total };
+        this.onFirmware(this.firmware.board, this.firmware.version, this.firmware.storage);
       }
       if (!this.uploading) this.setState('stationPc');
     } catch {

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
-import { updateStation } from './ota';
+import { firmwareUpdate, updateStation } from './ota';
+import { readStationBackup, stationSettingsFrom, writeSettings } from './stationSettings';
 import http from 'node:http';
 import { ChildProcess, execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -29,6 +30,7 @@ const INSTALLED = path.basename(ROOT) === 'app' && path.basename(path.dirname(RO
 const DATA_DIR = INSTALLED ? app.getPath('userData') : ROOT;
 const WIDGET_DIR = path.join(DATA_DIR, 'widgets');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+const STATION_BACKUP = path.join(DATA_DIR, 'station-settings.json');
 
 /**
  * Installed app: copy the bundled widgets into the data folder. A file is replaced by a newer bundled
@@ -163,6 +165,7 @@ function loadConfig(): Config {
     /* first run */
   }
   while (cfg.screens.length < LCD_COUNT) cfg.screens.push({ widget: null, options: {} });
+  cfg.station = stationSettingsFrom(cfg.station, INSTALLED ? readStationBackup(STATION_BACKUP) : undefined);
   migrateConfig(cfg);
   return cfg;
 }
@@ -184,12 +187,21 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 
+function backupStation(): void {
+  if (!INSTALLED || !config.station) return;
+  try { writeSettings(STATION_BACKUP, config.station); }
+  catch (e) { logStart('Station backup failed: ' + e); }
+}
+
 function saveConfig(next: Config): void {
   // The UI may not know the light yet (it only reads it after startup) – don't lose it in that case
   if (!next.light && config.light) next.light = config.light;
   const languageChanged = next.language !== config.language;
+  next.station = stationSettingsFrom(next.station, config.station);
+  const stationChanged = JSON.stringify(next.station) !== JSON.stringify(config.station);
+  writeSettings(CONFIG_FILE, next);
   config = next;
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  if (stationChanged) backupStation();
   if (languageChanged) {
     updateTrayMenu();
     light.relabel();
@@ -430,6 +442,10 @@ const station = new Station(
   (key, arg) => send('station', key ? tr(key as TextKey, arg ?? '') : ''),
   stationSettings,
   (id) => { divoom.picId = Math.max(divoom.picId, id + 1); },
+  (board, installed, storage) => {
+    const update = firmwareUpdate(board, installed, firmwareVersion, storage);
+    send('stationNotice', update && firmwareDir && fs.existsSync(path.join(firmwareDir, board + '-firmware.bin')) ? update : null);
+  },
 );
 Divoom.beforeCommand = () => station.ready();
 // Draw commands still waiting when the night begins must not switch the screens on again
@@ -474,10 +490,17 @@ const ICON_FILE = path.join(ROOT, 'assets', 'icon.ico');
 let serialChoice: ((portId: string) => void) | undefined;
 
 /** Firmware for the station installer: station/firmware in the repository, station-firmware next to the packaged app. */
+const firmwareDir = [path.join(process.resourcesPath, 'station-firmware'), path.join(ROOT, 'station', 'firmware')]
+  .find((d) => fs.existsSync(path.join(d, 'manifest.json')));
+function bundledVersion(): string {
+  if (!firmwareDir) return '';
+  try { return JSON.parse(fs.readFileSync(path.join(firmwareDir, 'manifest.json'), 'utf8')).version ?? ''; }
+  catch { return ''; }
+}
+const firmwareVersion = bundledVersion();
+
 function stationFirmware(): { manifest: any; files: Record<string, Uint8Array> } | null {
-  // (the development start also counts as packaged: its Electron executable is renamed)
-  const dir = [path.join(process.resourcesPath, 'station-firmware'), path.join(ROOT, 'station', 'firmware')]
-    .find((d) => fs.existsSync(path.join(d, 'manifest.json')));
+  const dir = firmwareDir;
   if (!dir) return null;
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
@@ -598,8 +621,12 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    backupStation();
     ipcMain.handle('getState', () => ({ config, widgets: readWidgets(), claude: claude.status, codex: codex.status, fonts }));
-    ipcMain.handle('stationStatus', () => station.relabel());
+    ipcMain.handle('stationStatus', (_event, refresh: boolean) => {
+      if (refresh) station.refreshFirmware();
+      station.relabel();
+    });
     ipcMain.handle('nightStatus', () => ({ active: night.active, until: night.until }));
     ipcMain.handle('stationFirmware', () => stationFirmware());
     const keyFile = (id: string) => path.join(app.getPath('userData'), 'station-' + id + '.key');

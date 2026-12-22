@@ -1133,10 +1133,19 @@ function buildScreens(): void {
   }
 }
 
-/**
- * The optional ESP32 station: switched on in the header (off by default); then the station bar with address and
- * installer shows, and every screen gets its idle choice once an address is set.
- */
+interface FirmwareNotice { installed: string; bundled: string; usb: boolean }
+let firmwareNotice: FirmwareNotice | null = null;
+let deferredFirmware = '';
+
+function showFirmwareNotice(): void {
+  const notice = firmwareNotice;
+  const banner = $('stationNotice');
+  banner.hidden = !notice || !stationOn() || !config.station?.address || notice.bundled === deferredFirmware;
+  if (!notice || banner.hidden) return;
+  $('firmwareVersions').textContent = ui('firmwareVersions', notice.installed, notice.bundled);
+  $('firmwareAction').textContent = ui(notice.usb ? 'firmwareUsb' : 'stationUpdate');
+}
+
 function setupStation(): void {
   const use = $<HTMLInputElement>('useStation');
   const address = $<HTMLInputElement>('stationAddress');
@@ -1147,6 +1156,7 @@ function setupStation(): void {
     const idle = on && !!config.station?.address;
     document.querySelectorAll<HTMLElement>('.idle').forEach((el) => (el.style.display = idle ? 'flex' : 'none'));
     if (!idle) info.textContent = '';
+    showFirmwareNotice();
   };
   const station = () => config.station ?? (config.station = { enabled: false, address: '', idle: [] });
   const display = $<HTMLInputElement>('stationDisplay');
@@ -1164,6 +1174,8 @@ function setupStation(): void {
     showStation();
   });
   address.addEventListener('change', () => {
+    firmwareNotice = null;
+    deferredFirmware = '';
     station().address = address.value.trim();
     persist();
     showStation();
@@ -1174,10 +1186,25 @@ function setupStation(): void {
     station().address = host;
     use.checked = true;
     address.value = host;
+    firmwareNotice = null;
+    api.stationStatus(true);
     persist();
     showStation();
   };
   api.on('station', (text: string) => { info.textContent = stationOn() && config.station?.address ? text : ''; });
+  api.on('stationNotice', (notice: FirmwareNotice | null) => {
+    firmwareNotice = notice;
+    showFirmwareNotice();
+  });
+  $('firmwareLater').addEventListener('click', () => {
+    deferredFirmware = firmwareNotice?.bundled ?? '';
+    showFirmwareNotice();
+  });
+  $('firmwareAction').addEventListener('click', () => {
+    if (!firmwareNotice) return;
+    $<HTMLDialogElement>('stationDialog').showModal();
+    $(firmwareNotice.usb ? 'stationInstall' : 'stationUpdate').click();
+  });
   api.on('graphicsReset', recoverGraphics);
   // The station supplied the screens while the app was away (e.g. PC asleep): send everything again
   api.on('stationTakeover', () => { for (const slot of slots) startSlot(slot); });
@@ -1387,6 +1414,7 @@ async function init(): Promise<void> {
     uiLang = lang();
     persist();
     applyStaticTexts();
+    showFirmwareNotice();
     (window as any).redrawNight?.();
     showAgents();
     for (const slot of slots) { fillSelect(slot); startSlot(slot); }

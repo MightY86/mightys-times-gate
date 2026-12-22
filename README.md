@@ -404,6 +404,11 @@ about 2 MB of content, with 16 MB about 10 MB.
 
 **Updating firmware over WiFi**
 
+App upgrades preserve the station's enabled state, address, display brightness and per-screen settings.
+The installed app also backs these up in `%APPDATA%\MightY's Times Gate\station-settings.json`.
+If the connected station runs older firmware than the app includes, the app shows both versions at startup.
+**Later** hides the reminder until the next launch. Stations with the same or newer firmware get no prompt.
+
 With the 16 MB layout, install firmware 0.4.3 or later once over USB via **Station → Install …**.
 This pairs the PC with the station. To pair another PC, connect the USB cable and use **WiFi …**.
 Windows protects the saved key in the user profile.
