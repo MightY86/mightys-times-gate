@@ -44,7 +44,7 @@ interface StationSource {
   name: string;
   url: string;
   /** json: values from `fields`; rss: `items.0` … `items.N` (titles); status: `ok` ('up'/'down'), `code`, `ms`. */
-  type: 'json' | 'rss' | 'status';
+  type: 'json' | 'rss' | 'status' | 'youtube';
   /** Seconds between two fetches. */
   every: number;
   count?: number;

@@ -184,21 +184,41 @@ function setupInstaller(): void {
   $('stationInstall').addEventListener('click', () => open(true));
   $('stationWifi').addEventListener('click', () => open(false));
   const update = $<HTMLButtonElement>('stationUpdate');
+  const ota = $<HTMLDialogElement>('otaDialog');
+  const status = $('otaStatus');
+  const otaClose = $<HTMLButtonElement>('otaClose');
+  let version = '';
+  ota.addEventListener('cancel', e => {
+    if (update.disabled) e.preventDefault();
+  });
+  api.on('otaProgress', (event: { phase: 'upload' | 'restart'; version: string }) => {
+    if (!update.disabled) return;
+    version = event.version;
+    status.textContent = ui(event.phase === 'upload' ? 'otaUpload' : 'otaRestart', version);
+  });
   update.addEventListener('click', async () => {
-    const status = $('otaStatus');
     const labels: Record<string, UiKey> = {
       usb: 'otaUsb', pair: 'otaPair', current: 'otaCurrent', updated: 'otaUpdated',
       reboot: 'otaReboot', busy: 'otaBusy', failed: 'otaFailed',
     };
-    update.disabled = true;
+    version = '';
+    status.className = '';
+    otaClose.disabled = update.disabled = true;
+    $('otaProgress').hidden = $('otaPower').hidden = false;
     status.textContent = ui('otaWorking');
+    ota.showModal();
     try {
       const result = await api.stationUpdate();
-      status.textContent = result === 'cancel' ? '' : ui(labels[result] ?? 'otaFailed');
+      if (result === 'cancel') return ota.close();
+      status.className = result === 'updated' || result === 'current' ? 'success' : 'warning';
+      status.textContent = ui(labels[result] ?? 'otaFailed', version);
     } catch {
+      status.className = 'warning';
       status.textContent = ui('otaFailed');
     } finally {
-      update.disabled = false;
+      $('otaProgress').hidden = $('otaPower').hidden = true;
+      otaClose.disabled = update.disabled = false;
+      if (ota.open) otaClose.focus();
     }
   });
   const close = async () => {
@@ -298,7 +318,7 @@ function setupInstaller(): void {
     const info = await lines.answer('TGS', fw ? 150000 : 45000, { line: '?', everyMs: 2000 });
     if (!info) return say(ui('instNoAnswer'));
     say(ui('instFound', info.fw, info.board));
-    if (info.ota) {
+    if (info.ota || info.pair) {
       const pair = await lines.answer('TGS-PAIR', 10000, { line: 'PAIR', everyMs: 2000 });
       const saved = pair && await api.stationPair(pair.id, pair.key).catch(() => false);
       say(ui(saved ? 'otaPaired' : 'otaPair'));

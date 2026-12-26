@@ -64,3 +64,61 @@ test('a late station reports its version, replays it to the UI and clears the no
   station.relabel();
   assert.equal(notices.at(-1), null);
 });
+
+// Exercise the renderer against a simulated OTA exchange without flashing hardware.
+test('WiFi update keeps the dialog visible through upload, reboot and version verification', async t => {
+  const { updateStation } = require('../dist/main/ota');
+  const crypto = require('node:crypto');
+  const elements = {};
+  const $ = id => elements[id] ??= {
+    addEventListener(name, fn) { this[name] = fn; },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    focus() {},
+  };
+  const events = {};
+  const api = { on: (name, fn) => { events[name] = fn; } };
+  require('node:vm').runInNewContext(fs.readFileSync('dist/renderer/installer.js', 'utf8'),
+    { $, api, ui: (key, version) => [key, version].join(' ').trim() });
+  const dialog = $('otaDialog');
+  const status = $('otaStatus');
+  const key = 'a'.repeat(64);
+  const nonce = 'b'.repeat(64);
+  const fw = { manifest: { version: '0.4.6' }, files: { 'tdisplay-firmware.bin': Uint8Array.of(0xe9) } };
+  let uploaded = false;
+  const check = label => {
+    assert.equal(dialog.open, true);
+    assert.equal(status.textContent, label);
+    assert.equal($('otaProgress').hidden, false);
+    assert.equal($('otaClose').disabled, true);
+  };
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    if (opts.method === 'POST') {
+      check('otaUpload 0.4.6');
+      uploaded = true;
+      return Response.json({ ok: true });
+    }
+    check(uploaded ? 'otaRestart 0.4.6' : 'otaWorking');
+    const version = uploaded ? '0.4.6' : '0.4.3';
+    const client = new URL(url).searchParams.get('client');
+    const proof = crypto.createHmac('sha256', key)
+      .update(['station', client, nonce, 'tdisplay', version, 100].join(':')).digest('hex');
+    return Response.json({ id: 'a'.repeat(12), board: 'tdisplay', version, size: 100, nonce, proof });
+  });
+  api.stationUpdate = () => updateStation('http://mock', fw, () => key, async () => true,
+    (phase, version) => events.otaProgress({ phase, version }));
+  await $('stationUpdate').click();
+  assert.equal(status.textContent, 'otaUpdated 0.4.6');
+  assert.equal(dialog.open, true);
+  assert.equal($('otaProgress').hidden, true);
+  assert.equal($('otaClose').disabled, false);
+  dialog.close();
+  api.stationUpdate = async () => 'failed';
+  await $('stationUpdate').click();
+  assert.equal(status.textContent, 'otaFailed');
+  assert.equal(dialog.open, true);
+  dialog.close();
+  api.stationUpdate = async () => 'cancel';
+  await $('stationUpdate').click();
+  assert.equal(dialog.open, false);
+});

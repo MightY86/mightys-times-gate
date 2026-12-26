@@ -33,6 +33,7 @@
 #include <JPEGENC.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include "youtube.h"
 
 static const int S = TPL_SIZE;
 static const int MAX_W = 256;   // widest glyph or sprite
@@ -82,6 +83,7 @@ bool loadTemplateInfo(const String& path, TplState& st, String& err) {
     src.url = s["url"] | "";
     src.type = s["type"] | "json";
     src.everyMs = (uint32_t)(s["every"] | 600) * 1000;
+    if (src.type == "youtube" && src.everyMs < 30000) src.everyMs = 30000;
     src.count = s["count"] | 9;
     serializeJson(s["fields"], src.fields);
     st.sources.push_back(src);
@@ -323,18 +325,27 @@ bool fetchSource(TplSource& src, TplState& st, String& err) {
   src.lastMs = millis();
   WiFiClientSecure tls;
   WiFiClient plain;
-  bool https = src.url.startsWith("https://");
-  if (https) tls.setInsecure();   // read-only public data; the station has no certificate store
+  const bool youtube = src.type == "youtube";
+  String url = src.url, apiKey;
+  if (youtube) {
+    if (!youtubeRequest(src.url, url, apiKey)) {
+      err = "YouTube pairing required";
+      return false;
+    }
+    tls.setCACert(GOOGLE_ROOTS);
+  } else if (url.startsWith("https://")) tls.setInsecure(); // other public sources
+  bool https = url.startsWith("https://");
   HTTPClient http;
   http.useHTTP10(true);            // no chunked transfer: the body can be read as a plain stream
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setFollowRedirects(youtube ? HTTPC_DISABLE_FOLLOW_REDIRECTS : HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(10000);
   http.setConnectTimeout(8000);
   http.setUserAgent("MightYs-TimesGate-Station");
-  if (!(https ? http.begin(tls, src.url) : http.begin(plain, src.url))) {
+  if (!(https ? http.begin(tls, url) : http.begin(plain, url))) {
     err = "bad address";
     return false;
   }
+  if (youtube) http.addHeader("X-Goog-Api-Key", apiKey);
   if (src.type == "json") http.addHeader("Accept", "application/vnd.github+json, application/json");
   uint32_t t0 = millis();
   int code = http.GET();
@@ -391,6 +402,10 @@ bool fetchSource(TplSource& src, TplState& st, String& err) {
     }
   }
   http.end();
+  if (youtube && ok && !values["subs"].length()) {
+    err = "Subscriber count unavailable";
+    return false;
+  }
   if (!ok) return false;
   values["at"] = String((uint32_t)time(nullptr));
   src.fetched = true;

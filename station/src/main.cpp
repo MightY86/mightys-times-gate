@@ -172,7 +172,7 @@ static String jsonText(const String& s) {
 static bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
 
 static void serialInfo() {
-  Serial.println("TGS {\"ota\":" + String(ota::slot() ? "true" : "false") + ",\"fw\":" + jsonText(STATION_FW) + ",\"board\":" + jsonText(STATION_BOARD) + ",\"wifi\":" +
+  Serial.println("TGS {\"pair\":true,\"ota\":" + String(ota::slot() ? "true" : "false") + ",\"fw\":" + jsonText(STATION_FW) + ",\"board\":" + jsonText(STATION_BOARD) + ",\"wifi\":" +
                  (wifiUp() ? "true" : "false") + ",\"ssid\":" + jsonText(wifiUp() ? WiFi.SSID() : String("")) +
                  ",\"ip\":\"" + (wifiUp() ? WiFi.localIP().toString() : String("")) + "\"}");
 }
@@ -787,7 +787,7 @@ static void handleStatus() {
              (gateOk ? "true" : "false") + ",\"bright\":" + String(brightness) + ",\"busy\":" +
              (working ? "true" : "false") + ",\"scan\":\"" + scanMsg + "\",\"free\":" +
              String(LittleFS.totalBytes() - LittleFS.usedBytes()) + ",\"total\":" + String(LittleFS.totalBytes()) +
-             ",\"heap\":" + String(ESP.getFreeHeap()) + ",\"fw\":\"" STATION_FW "\",\"board\":\"" STATION_BOARD "\",\"cfg\":\"" + cfg.v +
+             ",\"youtubeId\":\"" + ota::id() + "\",\"heap\":" + String(ESP.getFreeHeap()) + ",\"fw\":\"" STATION_FW "\",\"board\":\"" STATION_BOARD "\",\"cfg\":\"" + cfg.v +
              "\",\"night\":" + (nightNow() ? "true" : "false") + ",\"mood\":\"" + (currentMood() >= 0 ? mood : String("")) +
              "\",\"display\":" + String(displayLevel) + ",\"slots\":[";
   for (int i = 0; i < LCD_COUNT; i++) {

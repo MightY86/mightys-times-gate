@@ -1,5 +1,10 @@
 node_modules/
 dist/
 config.json
+config.before-*.json*
+youtube.key
+youtube-history.json*
+station-*.key
+station-settings.json*
 start.log
 release/

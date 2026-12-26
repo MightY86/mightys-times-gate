@@ -68,6 +68,7 @@ interface WidgetContext {
   temps(): Promise<any>;
   /** Status of a local Git repo; fetchMinutes > 0 fetches from the remote at most that often. */
   git(dir: string, fetchMinutes?: number): Promise<any>;
+  youtube(channel: string, seconds: number, forStation?: boolean): Promise<any>;
   /** Wraps text to maxWidth pixels (using the currently set font). */
   wrap(text: string, maxWidth: number): string[];
 }
@@ -275,6 +276,17 @@ function fileRow(slot: Slot, file: unknown, button: HTMLElement): void {
 
 function buildOptions(slot: Slot): void {
   slot.optsEl.innerHTML = '';
+  if (config.screens[slot.index].widget === 'youtube') {
+    const button = document.createElement('button');
+    button.textContent = ui('youtubeKey');
+    button.addEventListener('click', async () => {
+      $<HTMLInputElement>('youtubeKey').value = '';
+      $('youtubeError').textContent = '';
+      $('youtubeRemove').hidden = !(await api.youtubeConfigured());
+      $<HTMLDialogElement>('youtubeDialog').showModal();
+    });
+    slot.optsEl.append(button);
+  }
   if (config.screens[slot.index].widget === IMAGE_ID) {
     const o = config.screens[slot.index].options;
     const button = document.createElement('button');
@@ -432,6 +444,7 @@ function makeContext(slot: Slot, g: CanvasRenderingContext2D = slot.g): WidgetCo
     fetchJson: async (url) => JSON.parse(await api.fetchText(url)),
     httpStatus: (url) => api.httpStatus(url),
     git: (dir, fetchMinutes = 0) => api.gitInfo(dir, fetchMinutes),
+    youtube: (channel, seconds, forStation) => api.youtubeStats(channel, seconds, forStation),
     temps: () => api.temps(),
     wrap: (text, maxWidth) => wrapText(g, text, maxWidth),
   };
@@ -1202,7 +1215,7 @@ function setupStation(): void {
   });
   $('firmwareAction').addEventListener('click', () => {
     if (!firmwareNotice) return;
-    $<HTMLDialogElement>('stationDialog').showModal();
+    if (firmwareNotice.usb) $<HTMLDialogElement>('stationDialog').showModal();
     $(firmwareNotice.usb ? 'stationInstall' : 'stationUpdate').click();
   });
   api.on('graphicsReset', recoverGraphics);
@@ -1311,6 +1324,22 @@ function setupNight(): void {
 
 /** Settings windows (light, night, station): opened from the header, closed with their button or Esc. */
 function setupDialogs(): void {
+  const youtubeDialog = $<HTMLDialogElement>('youtubeDialog');
+  const input = $<HTMLInputElement>('youtubeKey');
+  youtubeDialog.addEventListener('close', () => { input.value = ''; });
+  $('youtubeHelp').addEventListener('click', () => api.youtubeHelp());
+  const saveKey = async (remove: boolean) => {
+    const key = remove ? '' : input.value.trim();
+    if ((!remove && !key) || !await api.youtubeKey(key).catch(() => false)) {
+      $('youtubeError').textContent = ui('youtubeInvalid');
+      return;
+    }
+    youtubeDialog.close();
+    for (const slot of slots) if (config.screens[slot.index].widget === 'youtube') startSlot(slot);
+    scheduleTemplates();
+  };
+  $('youtubeSave').addEventListener('click', () => saveKey(false));
+  $('youtubeRemove').addEventListener('click', () => saveKey(true));
   document.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
     b.addEventListener('click', () => $<HTMLDialogElement>(b.dataset.open!).showModal()));
   document.querySelectorAll<HTMLButtonElement>('dialog.settings .close').forEach((b) =>

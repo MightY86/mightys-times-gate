@@ -45,7 +45,7 @@ static String id() {
 }
 
 static void pair() {
-  if (!slot()) return;
+  // Single-slot boards also pair over USB for encrypted widget credentials.
   String key = prefs.getString("otaKey", "");
   if (key.length() != 64) {
     key = randomHex();

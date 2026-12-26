@@ -153,6 +153,23 @@ Themes *Cyberpunk* (links) und *Simple* (rechts).
 
 <br clear="right">
 
+### YouTube-Abos
+
+Wähle **YouTube-Abos** und ersetze `@your-channel` durch einen Handle, eine Kanal-ID oder einen YouTube-Link
+mit `/@handle` oder `/channel/UC…`. Unter **YouTube-API-Key …** öffnest du die [Google Cloud Console](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
+Aktiviere die YouTube Data API v3 und erstelle unter **Anmeldedaten** einen auf diese API beschränkten Schlüssel.
+Füge ihn in der App ein. Windows speichert ihn verschlüsselt für alle YouTube-Screens.
+
+Die App fragt standardmäßig alle 60 Sekunden ab (30–3600 s). [YouTube rundet die öffentliche Zahl auf drei signifikante Stellen ab](https://developers.google.com/youtube/v3/docs/channels#statistics.subscriberCount).
+Das Tagesplus vergleicht den aktuellen Stand mit der ersten Messung des PCs seit Mitternacht.
+Bei Ziel 0 wählt die App automatisch den nächsten Meilenstein. Konfetti und optional fünf Sekunden grünes
+Umgebungslicht signalisieren einen Anstieg. Das Licht bleibt nachts und bei ausgeschalteter Beleuchtung unverändert.
+
+**PC aus → Live** benötigt Stationsfirmware ab 0.4.6 und eine USB-Kopplung. Eine bestehende Kopplung für
+WLAN-Updates genügt. Die Station erhält den Schlüssel verschlüsselt für diesen Kanal und zeigt die Zahl mit
+der letzten Abrufzeit an. Ohne passende Station bleibt der letzte Stand. Wähle **Letzter Inhalt**, um die
+Abfrage auf den PC zu beschränken. Um einen früher übertragenen Schlüssel zu widerrufen, lösche ihn in Google Cloud.
+
 ### Feedreader
 
 <img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feedreader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feedreader, Cyberpunk">

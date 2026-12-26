@@ -30,6 +30,20 @@
     <button id="firmwareLater" data-i18n="firmwareLater"></button>
   </aside>
 
+  <dialog id="youtubeDialog" class="settings">
+    <h2 data-i18n="youtubeKey"></h2>
+    <p data-i18n="youtubeSetup"></p>
+    <button id="youtubeHelp" data-i18n="youtubeHelp"></button>
+    <p class="muted" style="margin-top:14px" data-i18n="youtubeStorage"></p>
+    <input id="youtubeKey" type="password" aria-label="YouTube API key" autocomplete="off" spellcheck="false" style="width:100%" placeholder="AIza…">
+    <div class="status err" id="youtubeError" role="alert"></div>
+    <div class="row end">
+      <button id="youtubeRemove" data-i18n="youtubeRemove"></button>
+      <button class="close" data-i18n="instClose"></button>
+      <button id="youtubeSave" data-i18n="youtubeSave"></button>
+    </div>
+  </dialog>
+
   <dialog id="lightDialog" class="settings">
     <h2 data-i18n="light"></h2>
     <div id="light" class="form">
@@ -78,10 +92,17 @@
           <button id="stationWifi" data-i18n="stationWifi" data-i18n-title="stationWifiTitle"></button>
           <button id="stationUpdate" data-i18n="stationUpdate"></button>
         </div>
-        <div id="otaStatus" class="muted" role="status"></div>
       </div>
     </div>
     <div class="row end"><button class="close" data-i18n="instClose" data-i18n-title="closeTitle"></button></div>
+  </dialog>
+
+  <dialog id="otaDialog" class="settings" aria-labelledby="otaTitle">
+    <h2 id="otaTitle" data-i18n="otaTitle"></h2>
+    <p id="otaStatus" role="status"></p>
+    <progress id="otaProgress" aria-labelledby="otaStatus"></progress>
+    <p id="otaPower" class="muted" data-i18n="otaPower"></p>
+    <div class="row end"><button id="otaClose" class="close" data-i18n="instClose"></button></div>
   </dialog>
 
   <dialog id="installer">

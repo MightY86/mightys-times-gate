@@ -57,6 +57,8 @@ export class Station {
   private assigned?: string[];
   private uploading = false;
   private lastBase = '';
+  private pairedId = '';
+  get youtubeDevice(): string { return this.base() === this.lastBase ? this.pairedId : ''; }
   private firmware?: { board: string; version: string; storage?: number };
   private state: { key: 'stationPc' | 'stationUnreachable' | 'stationUploading' | ''; arg?: string | number } = { key: '' };
 
@@ -137,6 +139,7 @@ export class Station {
   }
 
   refreshFirmware(): void {
+    this.pairedId = '';
     this.firmware = undefined;
     this.onFirmware('', '');
   }
@@ -231,6 +234,7 @@ export class Station {
         const s = await this.get(base, '/status', 8000);
         if (base !== this.base()) return;
         this.assigned = (s.slots ?? []).map((x: any) => String(x.f ?? ''));
+        this.pairedId = /^[a-f0-9]{12}$/.test(s.youtubeId) ? s.youtubeId : '';
         this.firmware = { board: s.board ?? '', version: s.fw ?? '', storage: s.total };
         this.onFirmware(this.firmware.board, this.firmware.version, this.firmware.storage);
       }

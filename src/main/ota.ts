@@ -19,7 +19,8 @@ export function firmwareUpdate(board: string, installed: string, bundled: string
 
 /** Only authorize the bundled binary for the paired station's own board. */
 export async function updateStation(base: string, fw: Firmware, keyFor: (id: string) => string | undefined,
-  confirm: (board: string, from: string, to: string) => Promise<boolean>): Promise<Result> {
+  confirm: (board: string, from: string, to: string) => Promise<boolean>,
+  progress: (phase: 'upload' | 'restart', version: string) => void = () => {}): Promise<Result> {
   const version = fw.manifest.version;
   const probe = async () => {
     const client = crypto.randomBytes(16).toString('hex');
@@ -51,10 +52,12 @@ export async function updateStation(base: string, fw: Firmware, keyFor: (id: str
   const auth = station.sign(['flash', station.nonce, station.board, size, sha].join(':'));
   const body = new FormData();
   body.append('file', new Blob([new Uint8Array(bytes)]), 'firmware.bin');
+  progress('upload', version);
   const result = await fetch(base + '/ota?' + new URLSearchParams({ size, sha, auth }), {
     method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(120000),
   });
   if (!result.ok || !(await result.json() as { ok?: boolean }).ok) return 'failed';
+  progress('restart', version);
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     await sleep(2000);

@@ -149,6 +149,21 @@ Themes *Cyberpunk* (left) and *Simple* (right).
 
 <br clear="right">
 
+### YouTube Subscribers
+
+Choose **YouTube Subscribers** and replace `@your-channel` with a handle, channel ID or YouTube URL
+containing `/@handle` or `/channel/UC…`. Open **YouTube API key …** and go to the
+[Google Cloud console](https://console.cloud.google.com/apis/library/youtube.googleapis.com). Enable YouTube Data API v3,
+create a key under **Credentials**, restrict it to that API and enter it in the app. Windows encrypts the shared key locally.
+
+The default refresh interval is 60 seconds (30–3600 s). [YouTube rounds the count down to three significant figures](https://developers.google.com/youtube/v3/docs/channels#statistics.subscriberCount).
+The daily change uses the first PC reading since local midnight. Goal 0 picks the next milestone automatically.
+Increases can trigger confetti and five seconds of green ambient light. The light stays unchanged at night or when off.
+
+**PC off → Live** requires station firmware 0.4.6 or later and USB pairing. Existing WiFi update pairing works.
+The station receives a channel-bound encrypted key and shows the count and last fetch time. Otherwise the last
+image is used. Select **Last content** to query YouTube only from the PC. Revoke a previously shared key in Google Cloud.
+
 ### Feed Reader
 
 <img align="right" width="128" src="docs/widgets/feed-reader-simple.png" alt="Feed Reader, Simple"> <img align="right" width="128" src="docs/widgets/feed-reader-cyberpunk.png" alt="Feed Reader, Cyberpunk">

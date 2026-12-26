@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import { firmwareUpdate, updateStation } from './ota';
+import { YoutubeStats, youtubeSource } from './youtube';
 import { readStationBackup, stationSettingsFrom, writeSettings } from './stationSettings';
 import http from 'node:http';
 import { ChildProcess, execFile, spawn } from 'node:child_process';
@@ -383,10 +384,21 @@ function encodeGif(frames: Uint8Array[], delays: number[], size: number): Buffer
 /** Text in the language chosen in the app. */
 const tr = (key: TextKey, ...args: (string | number)[]) => text(config.language, key, ...args);
 
-// At night the ambient light is off (if the night mode says so)
+let youtubeGreenUntil = 0;
+let lastSubscriberEvent = 0;
+function currentLight(): LightConfig | undefined {
+  const cfg = config.light;
+  if (!cfg) return;
+  if (night.active && config.night?.light) return { ...cfg, on: false };
+  if (cfg.on && config.live && !night.active && Date.now() < youtubeGreenUntil) {
+    return { ...cfg, color: '#32ed85', followClaude: false, colorCycle: false };
+  }
+  return cfg;
+}
+
 const light = new LightController(
   () => divoom,
-  () => (config.light && night.active && config.night?.light ? { ...config.light, on: false } : config.light),
+  currentLight,
   (status) => send('light', status),
   tr,
 );
@@ -630,9 +642,53 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('nightStatus', () => ({ active: night.active, until: night.until }));
     ipcMain.handle('stationFirmware', () => stationFirmware());
     const keyFile = (id: string) => path.join(app.getPath('userData'), 'station-' + id + '.key');
+    const profile = app.getPath('userData');
+    const youtubeFile = path.join(profile, 'youtube.key');
+    const historyFile = path.join(profile, 'youtube-history.json');
+    let youtubeKey = '';
+    let history = {};
+    try { youtubeKey = safeStorage.decryptString(fs.readFileSync(youtubeFile)); } catch { /* not configured */ }
+    try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')) ?? {}; } catch { /* first measurement */ }
+    const youtube = new YoutubeStats(() => youtubeKey, history, data => writeSettings(historyFile, data));
+    const sources = new Map<string, string>();
+    ipcMain.handle('youtubeConfigured', () => !!youtubeKey);
+    ipcMain.handle('youtubeHelp', () => shell.openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com'));
+    ipcMain.handle('youtubeKey', (_event, input: string) => {
+      const key = input.trim();
+      if (key) {
+        if (!/^[a-zA-Z0-9_-]{20,128}$/.test(key) || !safeStorage.isEncryptionAvailable()) return false;
+        fs.writeFileSync(youtubeFile, safeStorage.encryptString(key));
+      } else if (fs.existsSync(youtubeFile)) fs.unlinkSync(youtubeFile);
+      youtubeKey = key;
+      youtube.clear();
+      sources.clear();
+      return true;
+    });
+    ipcMain.handle('youtubeStats', async (_event, channel: string, seconds: number, forStation: boolean) => {
+      const stats = await youtube.read(channel, seconds);
+      if (!forStation && stats.gain && stats.at && stats.at > lastSubscriberEvent && Date.now() - stats.at < 10000 &&
+          config.live && config.light?.on && !night.active && config.screens.some(s =>
+            s.widget === 'youtube' && s.options.green === true && String(s.options.channel).trim() === channel.trim())) {
+        lastSubscriberEvent = stats.at;
+        youtubeGreenUntil = Date.now() + 5000;
+        light.update();
+        setTimeout(() => light.update(), 5100);
+      }
+      const device = station.youtubeDevice;
+      if (!forStation || !device || !youtubeKey || !stats.id) return stats;
+      const name = device + ':' + stats.id;
+      try {
+        if (!sources.has(name)) {
+          const pairing = safeStorage.decryptString(fs.readFileSync(keyFile(device)));
+          sources.set(name, youtubeSource(stats.id, youtubeKey, pairing));
+        }
+        return { ...stats, source: sources.get(name) };
+      } catch { return stats; } // unpaired: the station keeps a snapshot
+    });
     ipcMain.handle('stationPair', (_event, id: string, key: string) => {
       if (!/^[a-f0-9]{12}$/.test(id) || !/^[a-f0-9]{64}$/.test(key) || !safeStorage.isEncryptionAvailable()) return false;
       fs.writeFileSync(keyFile(id), safeStorage.encryptString(key));
+      sources.clear();
       return true;
     });
     ipcMain.handle('stationUpdate', () => station.withFirmwareUpload(async base => {
@@ -642,12 +698,13 @@ if (!app.requestSingleInstanceLock()) {
         try { return safeStorage.decryptString(fs.readFileSync(keyFile(id))); }
         catch { return undefined; }
       }, async (board, from, to) => {
-        const answer = await dialog.showMessageBox({
+        if (!win || win.isDestroyed()) return false;
+        const answer = await dialog.showMessageBox(win, {
           type: 'question', title: APP_NAME, message: tr('otaConfirm', board === 'tdisplay' ? 'LilyGO T-Display' : 'ESP32', from, to),
           detail: base, buttons: [tr('otaCancel'), tr('otaStart')], cancelId: 0, defaultId: 0,
         });
         return answer.response === 1;
-      });
+      }, (phase, version) => send('otaProgress', { phase, version }));
     }));
     ipcMain.handle('pcNetworks', () => pcNetworks());
     // The password goes straight to the installer, which hands it to the station over USB; it is not stored

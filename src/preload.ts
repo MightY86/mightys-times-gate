@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('tg', {
   lightInit: () => ipcRenderer.invoke('lightInit'),
   stationStatus: (refresh = false) => ipcRenderer.invoke('stationStatus', refresh),
   stationFirmware: () => ipcRenderer.invoke('stationFirmware'),
+  youtubeStats: (channel: string, seconds: number, forStation = false) => ipcRenderer.invoke('youtubeStats', channel, seconds, forStation),
+  youtubeConfigured: () => ipcRenderer.invoke('youtubeConfigured'),
+  youtubeKey: (key: string) => ipcRenderer.invoke('youtubeKey', key),
+  youtubeHelp: () => ipcRenderer.invoke('youtubeHelp'),
   stationPair: (id: string, key: string) => ipcRenderer.invoke('stationPair', id, key),
   stationUpdate: () => ipcRenderer.invoke('stationUpdate'),
   nightStatus: () => ipcRenderer.invoke('nightStatus'),
@@ -27,7 +31,7 @@ contextBridge.exposeInMainWorld('tg', {
   pcNetworks: () => ipcRenderer.invoke('pcNetworks'),
   pcPassword: (ssid: string) => ipcRenderer.invoke('pcPassword', ssid),
   stationTemplate: (lcd: number, bytes: Uint8Array | null) => ipcRenderer.invoke('stationTemplate', lcd, bytes),
-  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationNotice' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll' | 'graphicsReset', cb: (payload: unknown) => void) => {
+  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationNotice' | 'otaProgress' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll' | 'graphicsReset', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },
 });
