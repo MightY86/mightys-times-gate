@@ -88,3 +88,86 @@ test('WiFi update checks pairing, board, image and version after reboot', async 
   assert.equal(await run(key, true), 'current');
   assert.equal(uploads, 1);
 });
+
+test('three busy projects replace pending status and NPC work without starving another screen', async () => {
+  const renderer = fs.readFileSync(require.resolve('../dist/renderer/renderer.js'), 'utf8');
+  const source = renderer.slice(renderer.indexOf('function hashBytes('), renderer.indexOf('function redraw('))
+    + renderer.slice(renderer.indexOf('function startAnimated('), renderer.indexOf('function startSlot('));
+  const history = [];
+  const feed = Promise.withResolvers();
+  const status = Promise.withResolvers();
+  const npc = Promise.withResolvers();
+  const timers = [];
+  let project = 0;
+  let activity = 0;
+  const env = {
+    config: { live: true, deviceIp: 'mock' }, SIZE: 128, MAX_FRAMES: 10,
+    makeContext: () => ({}), setStatus() {}, ui() {},
+    window: { setTimeout(fn) { timers.push(fn); return timers.length - 1; } },
+    api: {
+      sendFrame: async (index, jpeg) => {
+        history.push([index, jpeg]);
+        if (index === 0) await status.promise;
+        return { ok: true };
+      },
+      playAnimation: async (index, frames) => {
+        history.push([index, frames[0][0]]);
+        await npc.promise;
+        return { ok: true, bytes: 42 };
+      },
+    },
+  };
+  vm.runInNewContext(source, env);
+  const frame = index => ({
+    index, mod: { sendGap: 0 }, lastSendAt: 0, sentHash: -1,
+    g: { getImageData: () => ({ data: [project, activity] }) },
+    canvas: { toDataURL: () => 'jpeg,' + project + '-' + activity },
+  });
+  const agent = frame(0);
+  const other = frame(4);
+  const avatar = {
+    index: 1, gen: 1,
+    mod: { frames: 1, sendGap: 0, state: () => project, drawFrame() {} },
+    g: { save() {}, restore() {}, fillRect() {}, putImageData() {},
+      getImageData: () => ({ data: Uint8Array.of(project) }) },
+  };
+  env.queueUpload(2, () => feed.promise);
+  env.queueFrame(agent);
+  env.startAnimated(avatar, 1);
+  env.queueFrame(other);
+  for (activity = 1; activity <= 119; activity++) {
+    project = activity % 3;
+    env.queueFrame(agent);
+    await timers[avatar.gapTimer]();
+  }
+  assert.deepEqual(history, []);
+  feed.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(history, [[0, '2-119']]);
+  project = 1;
+  env.queueFrame(agent);
+  await timers[avatar.gapTimer]();
+  status.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(history, [[0, '2-119'], [1, 1]]);
+  project = 0;
+  env.queueFrame(agent);
+  npc.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(history, [[0, '2-119'], [1, 1], [4, '0-0'], [0, '0-120']]);
+});
+
+test('missing acknowledgement blocks the next upload until the gate responds', async t => {
+  const gate = new Divoom('mock');
+  const calls = [];
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.PicData ?? body.Command);
+    if (calls.length <= 2) throw Error('timeout');
+    return Response.json({ ReturnCode: 0 });
+  });
+  await assert.rejects(gate.sendFrame(0, 'first'), /timeout/);
+  await assert.rejects(gate.sendFrame(1, 'blocked'), /timeout/);
+  await gate.sendFrame(2, 'latest');
+  assert.deepEqual(calls, ['first', 'Channel/GetOnOffScreen', 'Channel/GetOnOffScreen', 'latest']);
+});

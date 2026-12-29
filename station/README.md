@@ -49,8 +49,12 @@ At 115200 baud, one command per line (used by the app's installer):
 ## How it works
 
 - Images (JPEG 128×128) are sent to the Times Gate directly; animations (GIF) are downloaded by the Times Gate from the
-  board itself.
-- **PC mode:** the app calls `/hello` every 15 seconds. The station sends nothing to the Times Gate meanwhile.
+  board itself. The station waits for the command reply and the complete GIF transfer to the configured Times Gate.
+  It allows 30 seconds for the download after the reply and two seconds for playback to start after the transfer.
+  If a transfer fails, the station checks the Times Gate every five seconds until it responds. Other screens can
+  then continue while the affected screen waits at least 15 seconds before retrying with its latest content.
+- **PC mode:** the app calls `/hello` every 15 seconds. The station finishes any active transfer, reporting
+  `busy` until it is done, and leaves subsequent updates to the app.
 - **Idle mode:** without `/hello` for the time the app asked for (60 s), or after `/bye`, the station supplies every
   screen that has a file assigned. Screens without one are left alone.
 - **Live widgets** (`.tgt` files from the app): building blocks of a widget – background, characters with color and

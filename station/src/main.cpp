@@ -58,6 +58,7 @@
 #include <time.h>
 #include "mbedtls/base64.h"
 #include "template.h"
+#include "gif_download.h"
 
 static const char* AP_NAME = "TimesGate-Setup";
 static const char* HOST_NAME = "timesgate";
@@ -88,6 +89,8 @@ static int brightness = 80;
 static String slotFile[LCD_COUNT];
 static String slotMsg[LCD_COUNT];
 static bool pendSlot[LCD_COUNT];
+static GifDownload gifDownload;
+static uint32_t failedAt[LCD_COUNT];
 static bool pendBright = false, pendScan = false, pendPing = true;
 static bool working = false;
 static String scanMsg;
@@ -278,12 +281,16 @@ static void handleSerial() {
 }
 
 // ---- Connection to the Times Gate ------------------------------------------------
-// While waiting for the answer the board keeps serving its own web server: with Device/PlayGif
-// the Times Gate downloads the file in exactly this time.
-static bool gatePost(const String& ip, const String& body, uint32_t timeoutMs, String& err) {
+// Keep serving requests during the command. A GIF may be fetched before or after its reply.
+static bool gatePost(const String& ip, const String& body, uint32_t timeoutMs, String& err,
+                     const char* gifPath = nullptr) {
   while (millis() - lastCmdMs < GAP_MS) {
     server.handleClient();
     delay(5);
+  }
+  if (pcMode) {
+    err = "PC took over";
+    return false;
   }
   WiFiClient c;
   bool ok = false;
@@ -293,6 +300,7 @@ static bool gatePost(const String& ip, const String& body, uint32_t timeoutMs, S
     lastCmdMs = millis();
     return false;
   }
+  if (gifPath) gifDownload.begin(gifPath, c.remoteIP());
   c.printf("POST /divoom_api HTTP/1.1\r\nHost: %s:9000\r\nContent-Type: application/json\r\n"
            "Content-Length: %u\r\nConnection: close\r\n\r\n", ip.c_str(), (unsigned)body.length());
   size_t off = 0;
@@ -323,6 +331,20 @@ static bool gatePost(const String& ip, const String& body, uint32_t timeoutMs, S
     delay(2);
   }
   c.stop();
+  if (gifPath) {
+    const uint32_t ack = millis();
+    // Keep serving /hello and /m/ even if the PC took over during the command.
+    // The app sees busy until we have finished this transfer.
+    while (ok && gifDownload.state(ack, millis()) == GifDownload::Waiting) {
+      server.handleClient();
+      delay(2);
+    }
+    if (ok && gifDownload.state(ack, millis()) == GifDownload::Timeout) {
+      ok = false;
+      err = "GIF download timed out";
+    }
+    gifDownload.clear();
+  }
   lastCmdMs = millis();
   return ok;
 }
@@ -660,7 +682,8 @@ static void appendBase64(String& body, const uint8_t* data, size_t size) {
 
 static void sendSlot(int lcd) {
   pendSlot[lcd] = false;
-  const String& name = slotFile[lcd];
+  failedAt[lcd] = 0;
+  const String name = slotFile[lcd];
   if (!name.length()) {
     slotMsg[lcd] = "";
     return;
@@ -715,9 +738,15 @@ static void sendSlot(int lcd) {
     f.close();
     body += "\"}";
   }
-  bool ok = gatePost(gateIp, body, 25000, err);
+  const String target = gateIp;
+  bool ok = gatePost(target, body, 25000, err, name.endsWith(".gif") ? path.c_str() : nullptr);
+  if (target != gateIp) return;
   slotMsg[lcd] = err;
-  gateOk = ok || err.startsWith("code");
+  gateOk = ok;
+  if (!ok && !pcMode && slotFile[lcd] == name) {
+    pendSlot[lcd] = true;
+    failedAt[lcd] = millis();
+  }
   Serial.printf("Screen %d <- %s: %s (free heap %u)\n", lcd + 1, name.c_str(), err.c_str(), ESP.getFreeHeap());
 }
 
@@ -791,7 +820,7 @@ static void handleStatus() {
              "\",\"night\":" + (nightNow() ? "true" : "false") + ",\"mood\":\"" + (currentMood() >= 0 ? mood : String("")) +
              "\",\"display\":" + String(displayLevel) + ",\"slots\":[";
   for (int i = 0; i < LCD_COUNT; i++) {
-    j += "{\"f\":\"" + slotFile[i] + "\",\"msg\":\"" + (pendSlot[i] ? String("waiting") : slotMsg[i]) + "\"}";
+    j += "{\"f\":\"" + slotFile[i] + "\",\"msg\":\"" + (pendSlot[i] && !failedAt[i] ? String("waiting") : slotMsg[i]) + "\"}";
     if (i < LCD_COUNT - 1) j += ",";
   }
   j += "],\"sources\":[";
@@ -880,6 +909,7 @@ static void handleAssign() {
   if (f.length() && !LittleFS.exists("/m/" + f)) return sendJson(404, "{\"error\":\"file not found\"}");
   slotFile[lcd] = f;
   slotMsg[lcd] = "";
+  failedAt[lcd] = 0;
   prefs.putString(("slot" + String(lcd)).c_str(), f);
   pendSlot[lcd] = f.length() > 0;
   dirty = true;
@@ -961,7 +991,10 @@ static void handleUploadDone() {
   LittleFS.remove("/m/" + uploadName);
   LittleFS.rename("/m/_upload.tmp", "/m/" + uploadName);
   // Screens showing this file get the new version (in idle mode)
-  for (int s = 0; s < LCD_COUNT; s++) if (slotFile[s] == uploadName) pendSlot[s] = true;
+  for (int s = 0; s < LCD_COUNT; s++) if (slotFile[s] == uploadName) {
+    pendSlot[s] = true;
+    failedAt[s] = 0;
+  }
   // /upload?lcd=0..4: put the file on this screen right away. What was assigned there before is
   // deleted once no other screen shows it - so there is only ever the current file per screen.
   if (server.hasArg("lcd")) {
@@ -969,6 +1002,7 @@ static void handleUploadDone() {
     if (lcd >= 0 && lcd < LCD_COUNT) {
       String old = slotFile[lcd];
       slotFile[lcd] = uploadName;
+      failedAt[lcd] = 0;
       slotMsg[lcd] = "";
       pendSlot[lcd] = true;
       prefs.putString(("slot" + String(lcd)).c_str(), uploadName);
@@ -1003,7 +1037,12 @@ static void handleNotFound() {
   String uri = server.uri();
   if (uri.startsWith("/m/") && uri.indexOf("..") < 0 && LittleFS.exists(uri)) {
     File f = LittleFS.open(uri, "r");
-    server.streamFile(f, uri.endsWith(".gif") ? "image/gif" : "image/jpeg");
+    const bool gif = uri.endsWith(".gif");
+    const uint32_t peer = server.client().remoteIP();
+    const size_t size = f.size();
+    if (gif) server.sendHeader("Cache-Control", "no-store");
+    const size_t written = server.streamFile(f, gif ? "image/gif" : "image/jpeg");
+    if (gif && server.method() == HTTP_GET) gifDownload.served(uri.c_str(), peer, size, written, millis());
     f.close();
     return;
   }
@@ -1269,32 +1308,42 @@ void loop() {
     scanForGate();
     dirty = true;
   } else if (gateIp.length() && !pcMode) {
-    bool any = pendPing || (pendBright && !nightNow());
-    for (int i = 0; i < LCD_COUNT; i++) any |= pendSlot[i] && !dark;
+    // After an unconfirmed upload, pause the queue until a fresh status query succeeds.
+    const bool probe = pendPing || (!gateOk && millis() - lastPingMs >= 5000);
+    const auto due = [](int i) {
+      return pendSlot[i] && (!failedAt[i] || millis() - failedAt[i] >= 15000);
+    };
+    bool any = probe || (gateOk && pendBright && !nightNow());
+    for (int i = 0; i < LCD_COUNT; i++) any |= gateOk && due(i) && !dark;
     if (any) {
       working = true;
       drawStatus();
-      if (pendPing) {
+      if (probe) {
         pendPing = false;
         gateOk = pingGate(gateIp);
+        // A failed probe can indicate a reboot. Restore all screens once it returns.
+        if (!gateOk) resendAll();
       }
-      if (pendBright && !pcMode && !nightNow()) {
-        pendBright = false;
+      if (gateOk && pendBright && !pcMode && !nightNow()) {
         String err;
-        gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(brightness) + "}", 8000, err);
+        pendBright = false;
+        if (!gatePost(gateIp, "{\"Command\":\"Channel/SetBrightness\",\"Brightness\":" + String(brightness) + "}", 8000, err)) {
+          gateOk = false;
+          pendBright = true;
+        }
       }
       // The PC may report back in the middle (handled while waiting for the Times Gate): stop after the current command
-      for (int i = 0; i < LCD_COUNT && !pcMode && !dark; i++) if (pendSlot[i]) sendSlot(i);
+      for (int i = 0; i < LCD_COUNT && gateOk && !pcMode && !dark; i++) if (due(i)) sendSlot(i);
       working = false;
       dirty = true;
       lastPingMs = millis();
     } else if (millis() - lastPingMs > 60000) {
       lastPingMs = millis();
-      bool was = gateOk;
       gateOk = pingGate(gateIp);
-      // The Times Gate was gone and is back (e.g. switched on again): supply everything again
-      if (gateOk && !was) resendAll();
-      if (gateOk != was) dirty = true;
+      if (!gateOk) {
+        resendAll();
+        dirty = true;
+      }
     }
   }
   if (dirty) drawStatus();

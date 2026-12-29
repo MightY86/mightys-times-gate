@@ -3,6 +3,7 @@ import { firmwareUpdate, updateStation } from './ota';
 import { YoutubeStats, youtubeSource } from './youtube';
 import { readStationBackup, stationSettingsFrom, writeSettings } from './stationSettings';
 import http from 'node:http';
+import { GifMedia } from './gifMedia';
 import { ChildProcess, execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -341,9 +342,7 @@ const { GIFEncoder, quantize, applyPalette } = require('gifenc');
 const MEDIA_PORT = 47801;
 // The device doesn't play larger GIFs reliably; very large ones crash it.
 const MAX_GIF_BYTES = 3.8 * 1024 * 1024;
-const media = new Map<string, Buffer>();
-/** Pending uploads: resolved as soon as the device has fetched the file completely. */
-const fetched = new Map<string, () => void>();
+const media = new GifMedia();
 
 function lanIp(): string | undefined {
   const prefix = config.deviceIp.split('.').slice(0, 3).join('.');
@@ -353,20 +352,7 @@ function lanIp(): string | undefined {
 
 function startMediaServer(): void {
   http
-    .createServer((req, res) => {
-      const data = media.get((req.url ?? '').replace(/^\/m\//, ''));
-      if (!data) {
-        res.writeHead(404).end();
-        return;
-      }
-      const name = (req.url ?? '').replace(/^\/m\//, '');
-      const t = Date.now();
-      res.on('close', () => {
-        console.log(`[media] ${name} downloaded (${Date.now() - t} ms${res.writableFinished ? '' : ', aborted'})`);
-        if (res.writableFinished) fetched.get(name)?.();
-      });
-      res.writeHead(200, { 'Content-Type': 'image/gif', 'Content-Length': data.length }).end(data);
-    })
+    .createServer(media.serve)
     .on('error', (e) => console.error('[media] server error:', e.message))
     .listen(MEDIA_PORT, '0.0.0.0');
 }
@@ -770,26 +756,11 @@ if (!app.requestSingleInstanceLock()) {
           console.log(`[divoom] screen ${lcd + 1}: waiting ${wait} ms to sync (loop ${loop} ms, offset ${offset} ms)`);
           await new Promise((r) => setTimeout(r, wait));
         }
-        const name = `s${lcd}-${crypto.randomUUID()}.gif`;
-        media.set(name, gif);
-        const downloaded = new Promise<void>(resolve => fetched.set(name, resolve));
-        let startedAt: number;
-        try {
-          const played = await divoom.playGif(lcd, `http://${ip}:${MEDIA_PORT}/m/${name}`, async () => {
-            // Start the timeout after dispatch, not while waiting behind other screens.
-            let timer: NodeJS.Timeout | undefined;
-            const timeout = new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error(tr('notFetched'))), 30000);
-            });
-            await Promise.race([downloaded, timeout]).finally(() => clearTimeout(timer));
-            await new Promise(r => setTimeout(r, 2000));
-          });
-          if (played.skipped) return { ok: true, ms: 0, startedAt: Date.now() };
-          startedAt = played.startedAt;
-        } finally {
-          fetched.delete(name);
-          media.delete(name);
-        }
+        const gate = divoom;
+        const played = await gate.playGif(lcd, () =>
+          media.open(lcd, gate.ip, `http://${ip}:${MEDIA_PORT}`, gif, tr('notFetched')));
+        if (played.skipped) return { ok: true, ms: 0, startedAt: Date.now() };
+        const { startedAt } = played;
         // The second half of a two-screen video only makes sense together with the first; the station shows single screens
         if (!syncWith) station.remember(lcd, 'gif', gif);
         console.log(`[divoom] screen ${lcd + 1}: animation, ${frames.length} frames, ${Math.round(gif.length / 1024)} kB (${Date.now() - t} ms)`);

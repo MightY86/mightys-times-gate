@@ -254,9 +254,13 @@ export default {
 `draw` may be `async`. An image is only sent when it differs from the last one sent: `interval` determines how
 quickly a change is noticed, `sendGap` how closely images may follow each other.
 
+All screens share one upload queue. Each screen keeps its place when a newer update replaces its
+pending upload. The current transfer runs to completion. For GIFs, the app waits for both the device
+response and the full file download.
+
 ### Animation
 
-Instead of `draw`, the widget provides an endless loop per state. On every state change the matching loop is sent to the device as a GIF:
+Instead of `draw`, the widget provides an endless loop per state. The app sends the current loop as a GIF using a fixed URL per screen.
 
 ```js
 export default {

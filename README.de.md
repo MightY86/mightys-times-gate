@@ -260,9 +260,13 @@ export default {
 `name` kann ebenfalls zweisprachig sein: `name: { en: 'Clock', de: 'Uhr' }`. `draw` darf `async` sein. Gesendet wird nur, wenn sich das Bild gegenüber dem zuletzt gesendeten geändert hat:
 `interval` bestimmt, wie schnell eine Änderung bemerkt wird, `sendGap`, wie dicht Bilder aufeinander folgen dürfen.
 
+Alle Displays teilen sich eine Warteschlange. Während einer Übertragung ersetzt ein neuer Stand den
+wartenden Auftrag desselben Displays und behält dessen Platz. Die laufende Übertragung wird abgeschlossen.
+Bei GIFs wartet die App nach der Geräteantwort zusätzlich auf den vollständigen Abruf der Datei.
+
 ### Animation
 
-Statt `draw` liefert das Widget je Zustand eine Endlosschleife. Bei jedem Zustandswechsel geht die passende Schleife als GIF ans Gerät:
+Statt `draw` liefert das Widget je Zustand eine Endlosschleife. Die App sendet die aktuelle Schleife als GIF über eine feste Adresse pro Display.
 
 ```js
 export default {

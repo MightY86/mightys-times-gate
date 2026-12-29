@@ -456,11 +456,40 @@ function hashBytes(bytes: Uint8ClampedArray): number {
   return h >>> 0;
 }
 
+// Keep the work in the renderer until the previous device acknowledgement. Map.set
+// replaces a waiting widget in place, so frequent updates cannot jump the line.
+const waitingUploads = new Map<number, () => Promise<void>>();
+let uploading = false;
+
+function queueUpload(lcd: number, run: () => Promise<void>): void {
+  waitingUploads.set(lcd, run);
+  if (!uploading) void drainUploads();
+}
+
+async function drainUploads(): Promise<void> {
+  uploading = true;
+  try {
+    while (waitingUploads.size) {
+      const [lcd, run] = waitingUploads.entries().next().value!;
+      waitingUploads.delete(lcd);
+      if (!config.live || !config.deviceIp) continue;
+      try {
+        await run();
+      } catch (error) {
+        console.error('Screen upload failed', lcd + 1, error);
+      }
+    }
+  } finally {
+    uploading = false;
+  }
+}
+
 function queueFrame(slot: Slot): void {
   if (slot.g.isContextLost?.()) return;
   const hash = hashBytes(slot.g.getImageData(0, 0, SIZE, SIZE).data);
   if (hash === (slot.sendingHash ?? slot.sentHash)) {
     slot.pending = null; // compare with what will be on screen after the current upload
+    waitingUploads.delete(slot.index);
     return;
   }
   if (slot.pending?.hash === hash) {
@@ -474,7 +503,7 @@ function queueFrame(slot: Slot): void {
 }
 
 /** Always sends only the newest image; images that pile up during an upload are skipped. */
-async function pump(slot: Slot): Promise<void> {
+function pump(slot: Slot): void {
   if (slot.sendingHash !== undefined || !slot.pending) return;
   if (!config.live || !config.deviceIp) {
     setStatus(slot, config.deviceIp ? ui('previewLiveOff') : ui('previewNoDevice'));
@@ -488,7 +517,12 @@ async function pump(slot: Slot): Promise<void> {
     slot.gapTimer = window.setTimeout(() => pump(slot), wait);
     return;
   }
+  queueUpload(slot.index, () => sendPendingFrame(slot));
+}
+
+async function sendPendingFrame(slot: Slot): Promise<void> {
   const frame = slot.pending;
+  if (!frame) return;
   slot.pending = null;
   const gen = slot.gen;
   slot.sendingHash = frame.hash;
@@ -584,6 +618,7 @@ function startAnimated(slot: Slot, gen: number): void {
   const cache = new Map<string, { frames: ImageData[]; delays: number[] }>();
   let shown = '';
   let sent = '';
+  let desired = '';
   let busy = false;
   let lastSend = 0;
   let k = 0;
@@ -604,6 +639,8 @@ function startAnimated(slot: Slot, gen: number): void {
       const state = String(mod.state ? mod.state(ctx) : 'standard');
       // Options and font are part of the key: if anything changes, it is re-rendered and resent
       const key = mod.gifs ? state : `${state}|${JSON.stringify(ctx.options)}|${ctx.font}|${ctx.lang}`;
+      desired = key;
+      if (key === sent) waitingUploads.delete(slot.index);
       if (!cache.has(key) && mod.gifs) {
         const file = mod.gifs[state];
         if (!file) throw new Error(ui('noGifForState', state));
@@ -638,22 +675,27 @@ function startAnimated(slot: Slot, gen: number): void {
         if (!config.live || !config.deviceIp) {
           setStatus(slot, label ? ui('previewState', label) : config.deviceIp ? ui('previewLiveOff') : ui('previewNoDevice'));
         } else {
-          busy = true;
-          const sending = shown;
-          setStatus(slot, label ? ui('sendingState', label) : ui('sendingAnimation'));
-          const loop = cache.get(sending)!;
-          const res = await api.playAnimation(slot.index, loop.frames.map((d) => new Uint8Array(d.data.buffer)), loop.delays);
-          busy = false;
-          lastSend = Date.now();
-          if (slot.gen !== gen) return;
-          if (res.ok) {
-            sent = sending;
-            const time = new Date().toLocaleTimeString();
-            const kb = Math.round(res.bytes / 1024);
-            setStatus(slot, label ? ui('stateSent', label, time, kb) : ui('sentKb', time, kb));
-          } else {
-            setStatus(slot, ui('sendFailed', res.error), true);
-          }
+          queueUpload(slot.index, async () => {
+            if (slot.gen !== gen || desired !== key) return;
+            busy = true;
+            try {
+              setStatus(slot, label ? ui('sendingState', label) : ui('sendingAnimation'));
+              const loop = cache.get(key)!;
+              const res = await api.playAnimation(slot.index, loop.frames.map((d) => new Uint8Array(d.data.buffer)), loop.delays);
+              if (slot.gen !== gen) return;
+              if (!res.ok) throw new Error(res.error);
+              sent = key;
+              const time = new Date().toLocaleTimeString();
+              const kb = Math.round(res.bytes / 1024);
+              setStatus(slot, label ? ui('stateSent', label, time, kb) : ui('sentKb', time, kb));
+            } catch (e: any) {
+              sent = ''; // after a timeout the device may have switched images
+              if (slot.gen === gen) setStatus(slot, ui('sendFailed', e.message), true);
+            } finally {
+              busy = false;
+              lastSend = Date.now();
+            }
+          });
         }
       }
     } catch (e: any) {
@@ -667,6 +709,7 @@ function startAnimated(slot: Slot, gen: number): void {
 }
 
 function startSlot(slot: Slot): void {
+  waitingUploads.delete(slot.index);
   slot.gen++;
   slot.crop = undefined;
   slot.resendRight = undefined;
@@ -945,32 +988,27 @@ async function startVideo(slot: Slot, gen: number): Promise<void> {
       setStatus(slot, ui('previewFrames', count, note));
       return;
     }
-    setStatus(slot, ui('sendingAnimation'));
     const delays = left.map(() => delay);
     const bytes = (list: ImageData[]) => list.map((d) => new Uint8Array(d.data.buffer));
-    const results = [await api.playAnimation(i, bytes(left), delays)];
-    const sendRight = () => api.playAnimation(i + 1, bytes(right), delays, results[0].startedAt, Number(o.offset) || 0);
-    if (wide && results[0].ok && alive(my)) results.push(await sendRight());
-    if (!alive(my)) return;
-    const report = () => {
-      const failed = results.find((r) => !r.ok);
-      if (failed) setStatus(slot, ui('sendFailed', failed.error), true);
-      else setStatus(slot, ui('videoSent', count, results.map((r) => Math.round(r.bytes / 1024) + ' kB').join(' + '), note));
+    // Keep both halves together, including when a new offset is requested.
+    const send = async () => {
+      if (!alive(my)) return;
+      setStatus(slot, wide ? ui('sendingBoth', Number(o.offset) || 0) : ui('sendingAnimation'));
+      try {
+        const results = [await api.playAnimation(i, bytes(left), delays)];
+        if (wide && results[0].ok && alive(my) && config.live) {
+          results.push(await api.playAnimation(i + 1, bytes(right), delays, results[0].startedAt, Number(o.offset) || 0));
+        }
+        if (!alive(my)) return;
+        const failed = results.find((r) => !r.ok);
+        if (failed) throw new Error(failed.error);
+        setStatus(slot, ui('videoSent', count, results.map((r) => Math.round(r.bytes / 1024) + ' kB').join(' + '), note));
+      } catch (e: any) {
+        if (alive(my)) setStatus(slot, ui('sendFailed', e.message), true);
+      }
     };
-    report();
-    if (wide && results[0].ok) {
-      // Offset changed: restart both halves (without re-rendering), the right one shifted by the offset
-      let busy = false;
-      slot.resendRight = async () => {
-        if (!alive(my) || busy) return;
-        busy = true;
-        setStatus(slot, ui('sendingBoth', Number(o.offset) || 0));
-        results[0] = await api.playAnimation(i, bytes(left), delays);
-        if (results[0].ok) results[1] = await sendRight();
-        busy = false;
-        if (alive(my)) report();
-      };
-    }
+    if (wide) slot.resendRight = () => queueUpload(i, send);
+    queueUpload(i, send);
   };
 
   const crop = (dx: number, dy: number, zoomFactor: number) => {
@@ -1046,11 +1084,15 @@ async function startGif(slot: Slot, gen: number): Promise<void> {
     setStatus(slot, ui('previewFrames', count, note));
     return;
   }
-  setStatus(slot, ui('sendingAnimation'));
-  const res = await api.playAnimation(slot.index, images.map((d) => new Uint8Array(d.data.buffer)), delays);
-  if (slot.gen !== gen) return;
-  if (res.ok) setStatus(slot, ui('animationSent', count, Math.round(res.bytes / 1024), note));
-  else setStatus(slot, ui('sendFailed', res.error), true);
+  queueUpload(slot.index, async () => {
+    if (slot.gen !== gen) return;
+    setStatus(slot, ui('sendingAnimation'));
+    const res = await api.playAnimation(slot.index, images.map((d) => new Uint8Array(d.data.buffer)), delays)
+      .catch((e: Error) => ({ ok: false, error: e.message }));
+    if (slot.gen !== gen) return;
+    if (res.ok) setStatus(slot, ui('animationSent', count, Math.round(res.bytes / 1024), note));
+    else setStatus(slot, ui('sendFailed', res.error), true);
+  });
 }
 
 // A Windows graphics reset can leave an existing canvas permanently blank.
@@ -1453,7 +1495,10 @@ async function init(): Promise<void> {
   brightness.value = String(config.brightness);
   live.checked = config.live;
 
-  const resend = () => { for (const s of slots) { s.sentHash = -1; } };
+  const resend = () => {
+    waitingUploads.clear();
+    for (const s of slots) { s.sentHash = -1; }
+  };
   ip.addEventListener('change', () => { config.deviceIp = ip.value.trim(); persist(); resend(); });
   live.addEventListener('change', () => { config.live = live.checked; persist(); resend(); });
   brightness.addEventListener('change', async () => {

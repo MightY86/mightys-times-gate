@@ -16,6 +16,7 @@ export interface DivoomDevice {
 
 export class Divoom {
   private queue: Promise<unknown> = Promise.resolve();
+  private needsAck = false;
   // Increasing even across app restarts (seconds since 1970), so the device never sees an "old" number.
   picId = Math.floor(Date.now() / 1000);
 
@@ -33,6 +34,7 @@ export class Divoom {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (!res.ok) throw new Error(`Times Gate HTTP ${res.status}`);
     const json: any = await res.json();
     if (json.ReturnCode !== 0) {
       throw new Error(json.ReturnMessage || `ReturnCode ${json.ReturnCode}`);
@@ -42,12 +44,27 @@ export class Divoom {
 
   /** Commands run strictly one after another – the device can't handle parallel uploads. */
   private enqueue(draw: boolean, operation: () => Promise<any>): Promise<any> {
-    const run = this.queue
-      .then(() => Divoom.beforeCommand())
-      .then(() => draw && Divoom.drawPaused() ? { skipped: true } : operation());
+    const run = this.queue.then(async () => {
+      await Divoom.beforeCommand();
+      if (draw && Divoom.drawPaused()) return { skipped: true };
+      // A timeout leaves the previous transfer's state unknown. Require a fresh
+      // device response before sending more data. Calling ping() here would
+      // enqueue it behind this very operation.
+      if (draw && this.needsAck) {
+        await this.post({ Command: 'Channel/GetOnOffScreen' }, 4000);
+        await new Promise(resolve => setTimeout(resolve, GAP_MS));
+        if (Divoom.drawPaused()) return { skipped: true };
+      }
+      if (draw) this.needsAck = true;
+      const result = await operation();
+      this.needsAck = false;
+      return result;
+    });
     // Breather after every command: uploads in quick succession have crashed the device.
-    this.queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, GAP_MS)));
-    return run;
+    const ready = run.catch(() => undefined).then(() => new Promise<void>((r) => setTimeout(r, GAP_MS)));
+    this.queue = ready;
+    // Keep waiting frames replaceable during the device's recovery interval.
+    return draw ? run.finally(() => ready) : run;
   }
 
   command(body: object, timeoutMs = 8000): Promise<any> {
@@ -74,14 +91,20 @@ export class Divoom {
   }
 
   /** The device fetches an (animated) GIF from the URL itself and plays it in a loop. */
-  playGif(lcd: number, url: string, waitForPlayback: () => Promise<void>): Promise<any> {
+  playGif(lcd: number, open: () => { url: string; waitForPlayback(): Promise<void>; close(): void }): Promise<any> {
     const lcdArray = Array.from({ length: LCD_COUNT }, (_, i) => (i === lcd ? 1 : 0));
     return this.enqueue(true, async () => {
-      const startedAt = Date.now();
-      await this.post({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [url] }, 25000);
-      // PlayGif acknowledges the URL before the device has finished loading the GIF.
-      await waitForPlayback();
-      return { startedAt };
+      // Publish only at the head of the queue, never while an older GIF uses the same URL.
+      const transfer = open();
+      try {
+        const startedAt = Date.now();
+        await this.post({ Command: 'Device/PlayGif', LcdArray: lcdArray, FileName: [transfer.url] }, 25000);
+        // PlayGif acknowledges the URL before the device has finished loading the GIF.
+        await transfer.waitForPlayback();
+        return { startedAt };
+      } finally {
+        transfer.close();
+      }
     });
   }
 

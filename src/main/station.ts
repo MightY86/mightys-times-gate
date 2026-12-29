@@ -26,6 +26,8 @@ const LCD_COUNT = 5;
 const BEAT_MS = 15000;
 /** The station takes over after this many seconds without a report. */
 const TTL_S = 60;
+// A station GIF may still need its command reply (25 s), GET (30 s) and playback delay.
+const HANDOVER_MS = 65000;
 /** Upload a changed screen at most this often (most widgets change every minute). */
 const UPLOAD_EVERY_MS = 10 * 60 * 1000;
 /** The station sends JPEGs up to 48 KB; larger GIFs take too long to upload. */
@@ -227,7 +229,7 @@ export class Station {
       this.busy = !!j.busy;
       if (tookOver) {
         // Settings and file sync can fail independently of a successful handover.
-        this.ready().then(() => this.onTakeover());
+        this.ready().then(() => this.onTakeover()).catch(e => console.warn('[station] handover:', e.message));
       }
       if (j.cfg !== undefined) await this.syncSettings(base, String(j.cfg));
       if (!this.assigned || !this.firmware || tookOver) {
@@ -240,7 +242,8 @@ export class Station {
       }
       if (!this.uploading) this.setState('stationPc');
     } catch {
-      this.busy = false;
+      // A missed heartbeat while the single-threaded server streams a GIF is not a release.
+      if (Date.now() - this.lastHello >= HANDOVER_MS) this.busy = false;
       this.setState('stationUnreachable');
     }
   }
@@ -253,8 +256,9 @@ export class Station {
       // Share a pending reconnect, but don't stall every frame if the station is offline.
       if (this.heartbeat || Date.now() - this.lastAttempt >= BEAT_MS) await this.beat();
     }
-    const until = Date.now() + 30000;
-    while (this.busy && Date.now() < until) {
+    const until = Date.now() + HANDOVER_MS;
+    while (this.busy && this.base()) {
+      if (Date.now() >= until) throw new Error('Station still busy');
       await sleep(1000);
       await this.beat();
     }
