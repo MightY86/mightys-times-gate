@@ -6,6 +6,9 @@ export const LCD_COUNT = 5;
 export const SIZE = 128;
 /** Pause between two commands sent to the device. */
 const GAP_MS = 500;
+const DRAW_GAP_MS = 1500;
+const RECOVERY_MS = 5000;
+class GateError extends Error {}
 
 export interface DivoomDevice {
   DeviceName: string;
@@ -17,6 +20,31 @@ export interface DivoomDevice {
 export class Divoom {
   private queue: Promise<unknown> = Promise.resolve();
   private needsAck = false;
+  private timeouts: number[] = [];
+  private restartAfter = 0;
+  private awaitingUpload = false;
+  static autoRestartEnabled: (gate: Divoom) => boolean = () => false;
+  static onTimeoutBurst: (gate: Divoom) => void = () => {};
+
+  resetTimeouts(): void { this.timeouts = []; }
+
+  private recordFailure(error: unknown): void {
+    if (!(error instanceof Error)) return;
+    const cause = error.cause as { code?: string } | undefined;
+    if (error.name !== 'TimeoutError' && !(error instanceof GateError && /timeout|timed out/i.test(error.message))
+        && !['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(cause?.code ?? '')) return;
+    const now = Date.now();
+    if (this.awaitingUpload || now < this.restartAfter || !Divoom.autoRestartEnabled(this)) {
+      this.resetTimeouts();
+      return;
+    }
+    this.timeouts = this.timeouts.filter(t => now - t <= 120000);
+    this.timeouts.push(now);
+    if (this.timeouts.length >= 3) {
+      this.resetTimeouts();
+      Divoom.onTimeoutBurst(this);
+    }
+  }
   // Increasing even across app restarts (seconds since 1970), so the device never sees an "old" number.
   picId = Math.floor(Date.now() / 1000);
 
@@ -28,16 +56,27 @@ export class Divoom {
   constructor(public ip: string, public port = 9000) {}
 
   private async post(body: object, timeoutMs: number): Promise<any> {
+    try {
+      return await this.request(body, timeoutMs);
+    } catch (error) {
+      this.recordFailure(error);
+      throw error;
+    }
+  }
+
+  // Restart and recovery probes use this directly, outside normal timeout counting.
+  private async request(body: object, timeoutMs: number): Promise<any> {
     const res = await fetch(`http://${this.ip}:${this.port}/divoom_api`, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`Times Gate HTTP ${res.status}`);
+    if (!res.ok) throw new GateError(`Times Gate HTTP ${res.status}`);
     const json: any = await res.json();
     if (json.ReturnCode !== 0) {
-      throw new Error(json.ReturnMessage || `ReturnCode ${json.ReturnCode}`);
+      throw new GateError(json.ReturnMessage || `ReturnCode ${json.ReturnCode}`);
     }
     return json;
   }
@@ -51,17 +90,25 @@ export class Divoom {
       // device response before sending more data. Calling ping() here would
       // enqueue it behind this very operation.
       if (draw && this.needsAck) {
-        await this.post({ Command: 'Channel/GetOnOffScreen' }, 4000);
+        await this.post({ Command: 'Channel/GetOnOffScreen' }, 6000);
         await new Promise(resolve => setTimeout(resolve, GAP_MS));
         if (Divoom.drawPaused()) return { skipped: true };
       }
       if (draw) this.needsAck = true;
       const result = await operation();
-      this.needsAck = false;
+      if (draw && !result.skipped) this.awaitingUpload = false;
+      this.needsAck = result === 'offline';
       return result;
     });
     // Breather after every command: uploads in quick succession have crashed the device.
-    const ready = run.catch(() => undefined).then(() => new Promise<void>((r) => setTimeout(r, GAP_MS)));
+    const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+    const ready = run.then(
+      () => pause(draw ? DRAW_GAP_MS : GAP_MS),
+      () => {
+        this.needsAck = true;
+        return pause(RECOVERY_MS);
+      },
+    );
     this.queue = ready;
     // Keep waiting frames replaceable during the device's recovery interval.
     return draw ? run.finally(() => ready) : run;
@@ -69,6 +116,52 @@ export class Divoom {
 
   command(body: object, timeoutMs = 8000): Promise<any> {
     return this.enqueue(false, () => this.post(body, timeoutMs));
+  }
+
+  /** One command, never retried. A restart can close the socket before its reply arrives. */
+  reboot(progress: (step: 'sending' | 'waiting' | 'settling') => void,
+      allowed: () => boolean = () => true): Promise<'accepted' | 'reachable' | 'offline' | 'cancel'> {
+    return this.enqueue(false, async () => {
+      if (!allowed()) return 'cancel';
+      this.resetTimeouts();
+      this.awaitingUpload = true;
+      this.restartAfter = Date.now() + 15 * 60000;
+      progress('sending');
+      let accepted = false;
+      try {
+        await this.request({ Command: 'Device/SysReboot' }, 9000);
+        accepted = true;
+      } catch (e) {
+        // The device itself sometimes returns "command timeout" before going offline.
+        if (e instanceof GateError && !/timeout/i.test(e.message)) throw e;
+      }
+      progress('waiting');
+      const start = Date.now();
+      let replies = 0;
+      let interrupted = false;
+      while (Date.now() - start < 88000) {
+        // The API can respond while the default apps are still loading on the LCDs.
+        const settling = replies >= 2 && (interrupted || Date.now() - start >= 15000);
+        const delay = settling ? 15000 : 2000;
+        if (Date.now() - start + delay >= 90000) break;
+        if (settling) progress('settling');
+        await new Promise(resolve => setTimeout(resolve, delay));
+        try {
+          // Use the private transport here. ping() would queue behind the restart itself.
+          const remaining = 90000 - (Date.now() - start);
+          if (remaining <= 0) break;
+          const status = await this.request({ Command: 'Channel/GetOnOffScreen' }, Math.min(6000, remaining));
+          if (status.OnOff !== 0 && status.OnOff !== 1) throw new Error('Missing screen state');
+          if (settling) return accepted ? 'accepted' : 'reachable';
+          replies++;
+        } catch {
+          if (settling) progress('waiting');
+          replies = 0;
+          interrupted = true;
+        }
+      }
+      return 'offline';
+    });
   }
 
   /** Put a 128x128 JPEG (Base64) onto one of the 5 screens (0..4). */

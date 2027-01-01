@@ -62,7 +62,7 @@ input[type=checkbox] { vertical-align: middle; }
 #installer .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 #installer .row.end { justify-content: flex-end; margin-bottom: 0; }
 #installer progress { width: 100%; }
-#otaProgress { width: 100%; margin-bottom: 12px; accent-color: #42cdfb; }
+#otaProgress, #rebootProgress { width: 100%; margin-bottom: 12px; accent-color: #42cdfb; }
 #otaStatus { line-height: 1.5; }
 #otaStatus.success { color: #71e6a3; }
 #otaStatus.warning { color: #ffcb79; }
@@ -92,6 +92,7 @@ dialog.settings .row.end { margin-top: 14px; }
 .days span { display: inline-block; width: 28px; text-align: center; padding: 3px 0; border: 1px solid #353741; border-radius: 4px; font-size: 12px; color: #8a8c95; }
 .days input:checked + span { background: #2d5c8a; border-color: #3d7ab5; color: #fff; }
 footer { gap: 16px; }
+footer label { white-space: nowrap; }
 footer #claudeLine, footer #codexLine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 footer #nightInfo, footer #lightInfo, footer #stationInfo { white-space: nowrap; }
 header button { white-space: nowrap; }

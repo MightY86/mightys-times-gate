@@ -6,6 +6,9 @@ export type Lang = 'en' | 'de';
 const TEXT = {
   en: {
     trayOpen: 'Open',
+    rebootConfirm: 'Restart the Times Gate at {0}?',
+    rebootDetail: 'The five displays will briefly go offline. The app will pause uploads and resend the widgets when the device responds if Send live is enabled.',
+    rebootStart: 'Restart Times Gate',
     otaConfirm: 'Update {0} from {1} to {2} over WiFi? Keep the station powered until it restarts.',
     otaCancel: 'Cancel',
     otaStart: 'Update firmware',
@@ -34,6 +37,9 @@ const TEXT = {
   },
   de: {
     trayOpen: 'Öffnen',
+    rebootConfirm: 'Times Gate unter {0} neu starten?',
+    rebootDetail: 'Die fünf Displays gehen kurz aus. Die App pausiert die Übertragung und sendet die Widgets erneut, sobald das Gerät antwortet und „Live senden“ aktiv ist.',
+    rebootStart: 'Times Gate neu starten',
     otaConfirm: '{0} per WLAN von {1} auf {2} aktualisieren? Lass die Station bis zum Neustart am Strom.',
     otaCancel: 'Abbrechen',
     otaStart: 'Firmware aktualisieren',

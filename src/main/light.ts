@@ -83,6 +83,11 @@ export class LightController {
     this.update();
   }
 
+  reapply(): void {
+    this.sentKey = '';
+    void this.update();
+  }
+
   /** Read the device's setting (e.g. as the initial value for the app). */
   async read(): Promise<any> {
     const d = this.getDivoom();

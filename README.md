@@ -91,6 +91,15 @@ Manager. Run it again after any `npm install` that updates Electron.
 4. **Send live** sends the content to the device; **Send all screens** transfers everything again (e.g. after something was changed on the device itself).
 5. **Light …**, **Night …** and **Station …** open the settings that are rarely changed: [ambient light](#ambient-light),
    [night mode](#night-mode) and the [ESP32 station](#esp32-station-optional). Their state is shown at the bottom right.
+6. **Restart …** asks for confirmation before restarting the Times Gate. The app pauses uploads and waits
+   for two consecutive successful status checks. It gives the displays 15 seconds to load and checks
+   the connection again. With **Send live** enabled it then resends the current
+   widgets.
+7. **Auto-restart** in the footer is enabled by default. Three local Times Gate API timeouts
+   within two minutes trigger a restart attempt when **Send live** is enabled and night mode
+   is inactive. After each attempt, the app requires at least 15 minutes and a successful widget
+   upload before another automatic restart on the current device connection. A device that
+   has stopped accepting commands may also fail to restart.
 
 Closing or minimizing moves the app to the notification area (bottom right); quit it via **Quit** in the icon's menu.
 Settings are stored in `config.json` (installed app: in `%APPDATA%MightY's Times Gate`, from source: in the project folder).
@@ -490,7 +499,7 @@ Observations:
 
 - The device answers unknown commands with `"Only accept JSON parameters"` and known ones with `ReturnCode 0`.
 - Images with a `PicID` lower than one already seen are silently discarded; the app therefore counts from the current Unix time.
-- Commands need about 500 ms between them; parallel uploads make the device hang.
+- The app waits 1.5 seconds after an image, 500 ms after other commands and 5 seconds after failures.
 - Within a GIF, the device plays all frames at the same pace.
 
 ## Project structure

@@ -81,6 +81,7 @@ interface ScreenConfig {
   replaced?: ScreenConfig;
 }
 interface Config {
+  autoRestart?: boolean;
   deviceIp: string; devicePort: number; brightness: number; live: boolean; claudePort: number;
   language?: Lang;
   screens: ScreenConfig[];
@@ -460,16 +461,17 @@ function hashBytes(bytes: Uint8ClampedArray): number {
 // replaces a waiting widget in place, so frequent updates cannot jump the line.
 const waitingUploads = new Map<number, () => Promise<void>>();
 let uploading = false;
+let uploadsPaused = false;
 
 function queueUpload(lcd: number, run: () => Promise<void>): void {
   waitingUploads.set(lcd, run);
-  if (!uploading) void drainUploads();
+  if (!uploading && !uploadsPaused) void drainUploads();
 }
 
 async function drainUploads(): Promise<void> {
   uploading = true;
   try {
-    while (waitingUploads.size) {
+    while (waitingUploads.size && !uploadsPaused) {
       const [lcd, run] = waitingUploads.entries().next().value!;
       waitingUploads.delete(lcd);
       if (!config.live || !config.deviceIp) continue;
@@ -1366,6 +1368,63 @@ function setupNight(): void {
 
 /** Settings windows (light, night, station): opened from the header, closed with their button or Esc. */
 function setupDialogs(): void {
+  const reboot = $<HTMLButtonElement>('rebootGate');
+  const panel = $<HTMLDialogElement>('rebootDialog');
+  const status = $('rebootStatus');
+  const close = $<HTMLButtonElement>('rebootClose');
+  const progress = $('rebootProgress');
+  panel.addEventListener('cancel', e => { if (uploadsPaused) e.preventDefault(); });
+  function beginRestart(automatic: boolean) {
+    $('rebootHeading').textContent = ui(automatic ? 'autoRestartHeading' : 'rebootTitle');
+    uploadsPaused = reboot.disabled = close.disabled = true;
+    progress.hidden = false;
+  }
+  api.on('rebootStage', (stage: string) => {
+    if (stage === 'automatic') beginRestart(true);
+    if (!uploadsPaused) return;
+    status.textContent = ui(stage === 'queued' || stage === 'automatic' ? 'rebootQueued' : stage === 'sending' ? 'rebootSending'
+      : stage === 'settling' ? 'rebootSettling' : 'rebootWaiting');
+    if (!panel.open) panel.showModal();
+  });
+  function finishRestart({ result, error }: { result?: string; error?: string }) {
+    try {
+      if (error) {
+        status.textContent = ui('rebootFailed', error);
+        return;
+      }
+      if (result === 'cancel') {
+        panel.close();
+        return;
+      }
+      if (result === 'offline') {
+        status.textContent = ui('rebootOffline');
+      } else {
+        status.textContent = ui(result === 'accepted' ? 'rebootAccepted' : 'rebootReachable');
+        if (config.live) {
+          waitingUploads.clear();
+          for (const slot of slots) startSlot(slot);
+          status.textContent += ' ' + ui('rebootResend');
+        }
+      }
+    } finally {
+      uploadsPaused = reboot.disabled = close.disabled = false;
+      progress.hidden = true;
+      if (!uploading && waitingUploads.size) void drainUploads();
+      if (panel.open) close.focus();
+    }
+  }
+  api.on('autoRestartDone', finishRestart);
+  reboot.addEventListener('click', async () => {
+    if (!config.deviceIp) {
+      $('deviceInfo').textContent = ui('rebootNoIp');
+      return;
+    }
+    beginRestart(false);
+    await api.rebootGate().then(
+      (result: string) => finishRestart({ result }),
+      (e: Error) => finishRestart({ error: e.message }),
+    );
+  });
   const youtubeDialog = $<HTMLDialogElement>('youtubeDialog');
   const input = $<HTMLInputElement>('youtubeKey');
   youtubeDialog.addEventListener('close', () => { input.value = ''; });
@@ -1494,6 +1553,9 @@ async function init(): Promise<void> {
   ip.value = config.deviceIp;
   brightness.value = String(config.brightness);
   live.checked = config.live;
+  const autoRestart = $<HTMLInputElement>('autoRestart');
+  autoRestart.checked = config.autoRestart !== false;
+  autoRestart.addEventListener('change', () => { config.autoRestart = autoRestart.checked; persist(); });
 
   const resend = () => {
     waitingUploads.clear();

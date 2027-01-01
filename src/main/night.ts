@@ -83,6 +83,11 @@ export class NightController {
     return this.active && this.getConfig().night?.screens === 'off';
   }
 
+  reapply(): void {
+    this.applied = null;
+    void this.update();
+  }
+
   async update(): Promise<void> {
     if (this.busy) return;
     const cfg = this.getConfig();

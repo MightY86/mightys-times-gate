@@ -95,6 +95,16 @@ legt eine Programmdatei „MightY's Times Gate.exe“ mit eigenem Symbol an, dam
 5. **Licht …**, **Nacht …** und **Station …** öffnen die Einstellungen, die man selten ändert:
    [Umgebungslicht](#umgebungslicht), [Nachtmodus](#nachtmodus) und die [ESP32-Station](#esp32-station-optional).
    Ihr Zustand steht unten rechts.
+6. **Neustart …** startet nach Bestätigung das Times Gate neu. Die App pausiert die Bildübertragung
+   und wartet auf zwei erfolgreiche Statusabfragen in Folge. Sie lässt den Displays 15 Sekunden
+   zum Laden und prüft die Verbindung erneut. Bei aktivem **Live senden** schickt sie
+   anschließend die aktuellen Widgets erneut.
+7. **Auto-Neustart** in der Fußleiste ist standardmäßig aktiv. Drei Timeouts der lokalen
+   Times-Gate-API innerhalb von zwei Minuten lösen bei aktivem **Live senden** außerhalb
+   des Nachtmodus einen Neustartversuch aus. Nach jedem Versuch wartet die App mindestens
+   15 Minuten und verlangt eine erfolgreiche Widget-Übertragung, bevor sie erneut automatisch
+   neu starten kann. Diese Sperre gilt für die aktuelle Geräteverbindung. Wenn das Gerät
+   keine Befehle mehr annimmt, kann auch der Neustart fehlschlagen.
 
 Schließen oder Minimieren legt die App in den Infobereich (rechts unten); beendet wird sie über **Beenden** im Menü des Symbols.
 Die Einstellungen liegen in `config.json` (installierte App: in `%APPDATA%\MightY's Times Gate`, aus dem Quellcode: im Projektordner).
@@ -503,7 +513,7 @@ Beobachtungen:
 
 - Unbekannte Befehle beantwortet das Gerät mit `"Only accept JSON parameters"`, bekannte mit `ReturnCode 0`.
 - Bilder mit einer `PicID`, die kleiner ist als eine schon gesehene, werden stillschweigend verworfen; die App zählt daher ab der aktuellen Unixzeit.
-- Befehle brauchen etwa 500 ms Abstand; parallele Uploads lassen das Gerät hängen.
+- Die App wartet nach einem Bild 1,5 Sekunden, nach anderen Befehlen 500 ms und nach Fehlern 5 Sekunden.
 - Innerhalb eines GIFs spielt das Gerät alle Bilder im selben Takt ab.
 
 ## Projektstruktur

@@ -80,6 +80,7 @@ interface Config {
   devicePort: number;
   brightness: number;
   live: boolean;
+  autoRestart?: boolean;
   claudePort: number;
   /** Language of the widgets and agent status texts. */
   language: 'en' | 'de';
@@ -199,6 +200,7 @@ function saveConfig(next: Config): void {
   // The UI may not know the light yet (it only reads it after startup) – don't lose it in that case
   if (!next.light && config.light) next.light = config.light;
   const languageChanged = next.language !== config.language;
+  if (next.live !== config.live || next.autoRestart !== config.autoRestart) divoom.resetTimeouts();
   next.station = stationSettingsFrom(next.station, config.station);
   const stationChanged = JSON.stringify(next.station) !== JSON.stringify(config.station);
   writeSettings(CONFIG_FILE, next);
@@ -786,6 +788,42 @@ if (!app.requestSingleInstanceLock()) {
       return fs.promises.readFile(file);
     });
     ipcMain.handle('discover', () => discover());
+    let rebooting = false;
+    const canRestart = (gate: Divoom) => gate === divoom && !!gate.ip && !quitting &&
+      !!win && !win.isDestroyed() && config.live && config.autoRestart !== false && !night.active;
+    Divoom.autoRestartEnabled = gate => !rebooting && canRestart(gate);
+    async function restartGate(gate: Divoom, automatic: boolean) {
+      if (rebooting || !win || win.isDestroyed() || !gate.ip || gate !== divoom) return 'cancel';
+      rebooting = true;
+      try {
+        if (!automatic) {
+          const answer = await dialog.showMessageBox(win, {
+            type: 'question', title: APP_NAME, message: tr('rebootConfirm', gate.ip),
+            detail: tr('rebootDetail'), buttons: [tr('otaCancel'), tr('rebootStart')], cancelId: 0, defaultId: 0,
+          });
+          if (answer.response !== 1 || gate !== divoom) return 'cancel';
+        }
+        send('rebootStage', automatic ? 'automatic' : 'queued');
+        const result = await gate.reboot(step => send('rebootStage', step),
+          () => gate === divoom && !quitting && (!automatic || canRestart(gate)));
+        if (gate !== divoom || result === 'cancel') return 'cancel';
+        if (result !== 'offline') {
+          night.reapply();
+          light.reapply();
+        }
+        return result;
+      } finally {
+        rebooting = false;
+      }
+    }
+    ipcMain.handle('rebootGate', () => restartGate(divoom, false));
+    Divoom.onTimeoutBurst = gate => {
+      logStart('Times Gate: three timeouts, requesting automatic restart');
+      void restartGate(gate, true).then(
+        result => { logStart('Automatic restart: ' + result); send('autoRestartDone', { result }); },
+        error => { logStart('Automatic restart failed: ' + error); send('autoRestartDone', { error: String(error) }); },
+      );
+    };
     ipcMain.handle('setBrightness', async (_e, v: number) => {
       // At night the night mode decides; the new value applies in the morning
       if (night.active) return { ok: true };

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('tg', {
   readFile: (file: string) => ipcRenderer.invoke('readFile', file),
   readWidgetFile: (rel: string) => ipcRenderer.invoke('readWidgetFile', rel),
   discover: () => ipcRenderer.invoke('discover'),
+  rebootGate: () => ipcRenderer.invoke('rebootGate'),
   setBrightness: (v: number) => ipcRenderer.invoke('setBrightness', v),
   fetchText: (url: string) => ipcRenderer.invoke('fetchText', url),
   httpStatus: (url: string) => ipcRenderer.invoke('httpStatus', url),
@@ -31,7 +32,7 @@ contextBridge.exposeInMainWorld('tg', {
   pcNetworks: () => ipcRenderer.invoke('pcNetworks'),
   pcPassword: (ssid: string) => ipcRenderer.invoke('pcPassword', ssid),
   stationTemplate: (lcd: number, bytes: Uint8Array | null) => ipcRenderer.invoke('stationTemplate', lcd, bytes),
-  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationNotice' | 'otaProgress' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll' | 'graphicsReset', cb: (payload: unknown) => void) => {
+  on: (channel: 'widgets' | 'claude' | 'codex' | 'fonts' | 'light' | 'station' | 'stationNotice' | 'otaProgress' | 'rebootStage' | 'autoRestartDone' | 'stationTakeover' | 'serialPorts' | 'night' | 'resendAll' | 'graphicsReset', cb: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => cb(payload));
   },
 });

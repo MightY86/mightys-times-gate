@@ -15,6 +15,7 @@
     <label data-i18n-title="liveTitle"><input id="live" type="checkbox"> <span data-i18n="live"></span></label>
     <label><span data-i18n="language"></span> <select id="language"><option value="en">English</option><option value="de">Deutsch</option></select></label>
     <button id="syncAll" data-i18n="syncAll" data-i18n-title="syncAllTitle"></button>
+    <button id="rebootGate" data-i18n="rebootButton" data-i18n-title="rebootTitle"></button>
     <span class="tools">
       <button data-open="lightDialog" data-i18n="lightButton" data-i18n-title="lightButtonTitle"></button>
       <button data-open="nightDialog" data-i18n="nightButton" data-i18n-title="nightButtonTitle"></button>
@@ -29,6 +30,13 @@
     <button id="firmwareAction"></button>
     <button id="firmwareLater" data-i18n="firmwareLater"></button>
   </aside>
+
+  <dialog id="rebootDialog" class="settings" aria-labelledby="rebootHeading">
+    <h2 id="rebootHeading" data-i18n="rebootTitle"></h2>
+    <p id="rebootStatus" role="status"></p>
+    <progress id="rebootProgress" aria-labelledby="rebootStatus"></progress>
+    <div class="row end"><button id="rebootClose" class="close" data-i18n="instClose"></button></div>
+  </dialog>
 
   <dialog id="youtubeDialog" class="settings">
     <h2 data-i18n="youtubeKey"></h2>
@@ -139,6 +147,7 @@
     <span id="nightInfo" class="muted"></span>
     <span id="lightInfo" class="muted"></span>
     <span id="stationInfo" class="muted"></span>
+    <label data-i18n-title="autoRestartHint"><input type="checkbox" id="autoRestart"> <span data-i18n="autoRestart"></span></label>
   </footer>
 
   <script src="../../dist/renderer/i18n.js"></script>
